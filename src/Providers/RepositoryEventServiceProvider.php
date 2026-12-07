@@ -40,22 +40,28 @@ class RepositoryEventServiceProvider extends ServiceProvider
             'eloquent.restored: *',
             'eloquent.forceDeleted: *',
         ], function (string $eventName, array $payload): void {
+            $model = $payload[0] ?? null;
+
+            if (! $model instanceof Model) {
+                return;
+            }
+
+            if (! RepositoryCache::isTracked($model::class, $model->getTable())) {
+                return;
+            }
+
             $cache = new RepositoryCache();
 
             if (! $cache->isEnabled()) {
                 return;
             }
 
-            $model = $payload[0] ?? null;
-
-            if ($model instanceof Model) {
-                $cache->flushAfterCommit(
-                    $model::class,
-                    $model->getTable(),
-                    onlyIfTracked: true,
-                    connection: $model->getConnection()
-                );
-            }
+            $cache->flushAfterCommit(
+                $model::class,
+                $model->getTable(),
+                onlyIfTracked: true,
+                connection: $model->getConnection()
+            );
         });
     }
 }

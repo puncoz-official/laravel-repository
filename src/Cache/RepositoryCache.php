@@ -8,10 +8,56 @@ use Illuminate\Cache\TaggableStore;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class RepositoryCache
 {
     private const VERSION_TTL_SECONDS = 315360000;
+
+    /**
+     * @var array<string, bool>
+     */
+    protected static array $trackedModels = [];
+
+    /**
+     * @var array<string, bool>
+     */
+    protected static array $trackedTables = [];
+
+    /**
+     * @param array<int, string> $models
+     * @param array<int, string> $tables
+     */
+    public static function registerTracked(array $models, array $tables = []): void
+    {
+        foreach ($models as $modelClass) {
+            if ($modelClass !== '') {
+                self::$trackedModels[$modelClass] = true;
+            }
+        }
+
+        foreach ($tables as $table) {
+            if ($table !== '') {
+                self::$trackedTables[$table] = true;
+            }
+        }
+    }
+
+    public static function isTracked(string $modelClass, ?string $table = null): bool
+    {
+        if (isset(self::$trackedModels[$modelClass])) {
+            return true;
+        }
+
+        return $table !== null && $table !== '' && isset(self::$trackedTables[$table]);
+    }
+
+    public static function resetTracked(): void
+    {
+        self::$trackedModels = [];
+        self::$trackedTables = [];
+    }
 
     public function isEnabled(): bool
     {
@@ -130,13 +176,28 @@ class RepositoryCache
         int $minutes,
         Closure $callback
     ): mixed {
+        self::registerTracked($models, $tables);
+
         $store = $this->store();
         $ttlSeconds = max(0, $minutes * 60);
 
         if ($store instanceof LaravelCacheRepository && $store->getStore() instanceof TaggableStore) {
             $this->markTracked($store, $models, $tables);
+            $tagged = $store->tags($this->tagsFor($models, $tables));
+            $cached = $tagged->get($key);
 
-            return $store->tags($this->tagsFor($models, $tables))->remember($key, $ttlSeconds, $callback);
+            if ($cached !== null) {
+                return $cached;
+            }
+
+            $namespaceBefore = $tagged->getTags()->getNamespace();
+            $value = $callback();
+
+            if ($tagged->getTags()->getNamespace() === $namespaceBefore) {
+                $tagged->put($key, $value, $ttlSeconds);
+            }
+
+            return $value;
         }
 
         return $store->remember($key, $ttlSeconds, $callback);
@@ -161,39 +222,49 @@ class RepositoryCache
 
     public function flushForModel(string $modelClass, ?string $table = null, bool $onlyIfTracked = false): bool
     {
-        $store = $this->store();
+        try {
+            $store = $this->store();
 
-        if ($store instanceof LaravelCacheRepository && $store->getStore() instanceof TaggableStore) {
-            $tags = [];
+            if ($store instanceof LaravelCacheRepository && $store->getStore() instanceof TaggableStore) {
+                $tags = [];
 
-            if (! $onlyIfTracked || $store->has($this->trackedKeyForModel($modelClass))) {
-                $tags[] = $this->tagForModel($modelClass);
+                if (! $onlyIfTracked || $store->has($this->trackedKeyForModel($modelClass))) {
+                    $tags[] = $this->tagForModel($modelClass);
+                }
+
+                if ($table !== null && $table !== '' && (! $onlyIfTracked || $store->has($this->trackedKeyForTable($table)))) {
+                    $tags[] = $this->tagForTable($table);
+                }
+
+                if ($tags === []) {
+                    return false;
+                }
+
+                $flushed = true;
+
+                foreach ($tags as $tag) {
+                    $flushed = $store->tags([$tag])->flush() && $flushed;
+                }
+
+                return $flushed;
             }
 
-            if ($table !== null && $table !== '' && (! $onlyIfTracked || $store->has($this->trackedKeyForTable($table)))) {
-                $tags[] = $this->tagForTable($table);
-            }
+            $flushed = $this->bumpVersionKey($this->versionKeyForModel($modelClass), $onlyIfTracked);
 
-            if ($tags === []) {
-                return false;
-            }
-
-            $flushed = true;
-
-            foreach ($tags as $tag) {
-                $flushed = $store->tags([$tag])->flush() && $flushed;
+            if ($table !== null && $table !== '') {
+                $flushed = $this->bumpVersionKey($this->versionKeyForTable($table), $onlyIfTracked) || $flushed;
             }
 
             return $flushed;
+        } catch (Throwable $exception) {
+            Log::warning('Failed to invalidate repository cache.', [
+                'model' => $modelClass,
+                'table' => $table,
+                'exception' => $exception->getMessage(),
+            ]);
+
+            return false;
         }
-
-        $flushed = $this->bumpVersionKey($this->versionKeyForModel($modelClass), $onlyIfTracked);
-
-        if ($table !== null && $table !== '') {
-            $flushed = $this->bumpVersionKey($this->versionKeyForTable($table), $onlyIfTracked) || $flushed;
-        }
-
-        return $flushed;
     }
 
     /**

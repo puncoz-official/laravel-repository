@@ -4,7 +4,9 @@ namespace JoBins\LaravelRepository\Traits;
 
 use Closure;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
@@ -45,7 +47,25 @@ trait CacheableRepository
 
     public function getCacheKey(string $method, array $args = []): string
     {
-        return $this->buildCacheKey($this->makeCacheKeyBuilder(), $method, $args);
+        $originalModel = $this->model;
+        $this->model = clone $this->model;
+
+        try {
+            $this->applyFilters();
+            $this->applyScope();
+
+            if (in_array($method, ['findByField', 'getByField'], true) && count($args) >= 2) {
+                $this->model = $this->model->where($args[0], $args[1]);
+                $args = [$args[2] ?? ['*']];
+            } elseif ($method === 'getWhere' && count($args) >= 1 && is_array($args[0])) {
+                $this->model = $this->model->where($args[0]);
+                $args = [$args[1] ?? ['*']];
+            }
+
+            return $this->buildCacheKey($this->makeCacheKeyBuilder(), $method, $args);
+        } finally {
+            $this->model = $originalModel;
+        }
     }
 
     protected function buildCacheKey(CacheKey $cacheKey, string $method, array $args = []): string
@@ -207,50 +227,78 @@ trait CacheableRepository
 
     public function create(array $data): Model|array
     {
-        $result = parent::create($data);
-        $this->flushCacheOnWrite();
+        try {
+            $result = parent::create($data);
+            $this->flushCacheOnWrite();
 
-        return $result;
+            return $result;
+        } finally {
+            $this->skipCache = false;
+        }
     }
 
     public function update(array $data, int|string $modelId): Model|array
     {
-        $result = parent::update($data, $modelId);
-        $this->flushCacheOnWrite();
+        try {
+            $result = parent::update($data, $modelId);
+            $this->flushCacheOnWrite();
 
-        return $result;
+            return $result;
+        } finally {
+            $this->skipCache = false;
+        }
     }
 
     public function updateOrCreate(array $queries, array $values = []): Model|array
     {
-        $result = parent::updateOrCreate($queries, $values);
-        $this->flushCacheOnWrite();
+        try {
+            $result = parent::updateOrCreate($queries, $values);
+            $this->flushCacheOnWrite();
 
-        return $result;
+            return $result;
+        } finally {
+            $this->skipCache = false;
+        }
     }
 
     public function delete(int|string $modelId): void
     {
-        parent::delete($modelId);
-        $this->flushCacheOnWrite();
+        try {
+            parent::delete($modelId);
+            $this->flushCacheOnWrite();
+        } finally {
+            $this->skipCache = false;
+        }
     }
 
     public function deleteWhere(array $where): void
     {
-        parent::deleteWhere($where);
-        $this->flushCacheOnWrite();
+        try {
+            parent::deleteWhere($where);
+            $this->flushCacheOnWrite();
+        } finally {
+            $this->skipCache = false;
+        }
     }
 
     public function deleteWhereIn(string $column, array $values): void
     {
-        parent::deleteWhereIn($column, $values);
-        $this->flushCacheOnWrite();
+        try {
+            parent::deleteWhereIn($column, $values);
+            $this->flushCacheOnWrite();
+        } finally {
+            $this->skipCache = false;
+        }
     }
 
     public function deleteWhereNotIn(string $column, array $values): void
     {
-        parent::deleteWhereNotIn($column, $values);
-        $this->flushCacheOnWrite();
+        try {
+            parent::deleteWhereNotIn($column, $values);
+            $this->flushCacheOnWrite();
+        } finally {
+            $this->skipCache = false;
+        }
     }
 
     protected function rememberRead(
@@ -408,20 +456,27 @@ trait CacheableRepository
 
     protected function resolveModelTable(string $modelClass): ?string
     {
-        if (! is_subclass_of($modelClass, Model::class)) {
-            return null;
-        }
-
-        return (new $modelClass())->getTable();
+        return $this->resolveModelInstance($modelClass)?->getTable();
     }
 
     protected function resolveModelConnection(string $modelClass): ?Connection
     {
+        $connection = $this->resolveModelInstance($modelClass)?->getConnection();
+
+        return $connection instanceof Connection ? $connection : null;
+    }
+
+    protected function resolveModelInstance(string $modelClass): ?Model
+    {
+        if (isset($this->model) && ($this->model instanceof EloquentBuilder || $this->model instanceof Relation)) {
+            return $this->model->getModel();
+        }
+
         if (! is_subclass_of($modelClass, Model::class)) {
             return null;
         }
 
-        return (new $modelClass())->getConnection();
+        return new $modelClass();
     }
 
     protected function readCacheProperty(string $property): mixed

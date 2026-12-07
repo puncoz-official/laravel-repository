@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Cache\Events\CacheEvent;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Filesystem\Filesystem;
@@ -7,6 +8,8 @@ use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use JoBins\LaravelRepository\Cache\RepositoryCache;
 use JoBins\LaravelRepository\Contracts\CacheableInterface;
 use JoBins\LaravelRepository\LaravelRepository;
@@ -31,6 +34,7 @@ beforeEach(function () {
     config()->set('repository.cache.prefix', 'laravel-repository');
 
     Cache::store('array')->flush();
+    RepositoryCache::resetTracked();
 
     $this->first = Post::create(['title' => 'first', 'status' => 'published', 'views' => 10]);
     $this->second = Post::create(['title' => 'second', 'status' => 'draft', 'views' => 20]);
@@ -44,6 +48,7 @@ afterEach(function () {
     Paginator::currentPageResolver(fn () => 1);
     Paginator::currentPathResolver(fn () => '/');
     Carbon::setTestNow();
+    RepositoryCache::resetTracked();
 
     if ($this->fileCachePath !== null) {
         (new Filesystem())->deleteDirectory($this->fileCachePath);
@@ -901,4 +906,96 @@ it('does not leak rows across callers when getWhere or scopeQuery closures read 
         ->and($firstScope2->pluck('title')->all())->toBe(['first'])
         ->and($secondScopeQueries)->toBeGreaterThan(0)
         ->and($secondScope->pluck('title')->all())->toBe(['second']);
+});
+
+it('does not touch the cache store on model writes when no cacheable repository has read that model', function () {
+    $cacheEvents = 0;
+
+    Event::listen(CacheEvent::class, function () use (&$cacheEvents): void {
+        $cacheEvents++;
+    });
+
+    $post = Post::create(['title' => 'untracked-post', 'status' => 'draft', 'views' => 0]);
+    $post->update(['title' => 'untracked-post-updated']);
+    $post->delete();
+
+    expect($cacheEvents)->toBe(0);
+});
+
+it('does not break model saves when the cache store throws during invalidation', function () {
+    $this->repository->all();
+
+    $warnings = [];
+    Log::listen(function ($event) use (&$warnings): void {
+        $warnings[] = $event->message;
+    });
+
+    Cache::shouldReceive('store')
+        ->andThrow(new RuntimeException('Cache store unreachable'));
+
+    $created = Post::create(['title' => 'saved-during-outage', 'status' => 'published', 'views' => 1]);
+
+    expect($created->exists)->toBeTrue()
+        ->and($created->title)->toBe('saved-during-outage')
+        ->and($warnings)->toContain('Failed to invalidate repository cache.');
+});
+
+it('resets skipCache after write methods so subsequent reads are still cached', function () {
+    $this->repository->skipCache()->create([
+        'title' => 'created-after-skip',
+        'status' => 'published',
+        'views' => 99,
+    ]);
+
+    [$firstRead, $firstQueries] = countQueries(fn () => $this->repository->all());
+    [$secondRead, $secondQueries] = countQueries(fn () => $this->repository->all());
+
+    expect($firstQueries)->toBeGreaterThan(0)
+        ->and($secondQueries)->toBe(0)
+        ->and($firstRead->pluck('title')->all())->toContain('created-after-skip')
+        ->and($secondRead->pluck('title')->all())->toContain('created-after-skip');
+});
+
+it('does not store stale data under a fresh tag namespace when a flush occurs during the callback', function () {
+    $cache = new RepositoryCache();
+
+    $staleResult = $cache->remember(
+        [Post::class],
+        ['posts'],
+        'race-key',
+        60,
+        function () use ($cache): string {
+            $cache->flushForModel(Post::class, 'posts');
+
+            return 'stale-value';
+        }
+    );
+
+    $freshResult = $cache->remember(
+        [Post::class],
+        ['posts'],
+        'race-key',
+        60,
+        fn (): string => 'fresh-value'
+    );
+
+    expect($staleResult)->toBe('stale-value')
+        ->and($freshResult)->toBe('fresh-value');
+});
+
+it('aligns getCacheKey with applied filters and scopes without mutating repository state', function () {
+    $plainKey = $this->repository->getCacheKey('all', [['*']]);
+
+    $this->repository->filter(new PublishedFilter());
+    $filteredKey = $this->repository->getCacheKey('all', [['*']]);
+    $scopedKey = $this->repository
+        ->scopeQuery(fn (Builder $q) => $q->where('views', '>', 20))
+        ->getCacheKey('all', [['*']]);
+
+    expect($filteredKey)->not->toBe($plainKey)
+        ->and($scopedKey)->not->toBe($filteredKey);
+
+    $posts = $this->repository->all();
+
+    expect($posts->pluck('title')->all())->toBe(['third']);
 });
