@@ -285,15 +285,16 @@ class CacheKey
         $described = [];
 
         foreach ($eagerLoads as $relationPath => $constraint) {
-            $relation = $this->resolveRelation($rootModel, $relationPath);
+            $baseline = $this->resolveRelation($rootModel, $relationPath);
+            $constrained = $this->resolveRelation($rootModel, $relationPath);
 
-            if ($relation === null) {
+            if ($baseline === null || $constrained === null) {
                 $this->markUnkeyable();
 
                 return [];
             }
 
-            $described[$relationPath] = $this->describeRelationConstraint($relation, $constraint);
+            $described[$relationPath] = $this->describeRelationConstraint($baseline, $constrained, $constraint);
 
             if ($this->hasUnkeyableValue) {
                 return [];
@@ -335,12 +336,20 @@ class CacheKey
     /**
      * @return array<string, mixed>
      */
-    protected function describeRelationConstraint(Relation $relation, Closure $constraint): array
-    {
+    protected function describeRelationConstraint(
+        Relation $baseline,
+        Relation $constrained,
+        Closure $constraint
+    ): array {
         try {
-            $constraint($relation);
+            $beforeState = $this->extractRelationState($baseline);
 
-            $query = (clone $relation->getQuery())->applyScopes();
+            $constraint($constrained);
+
+            $afterState = $this->extractRelationState($constrained);
+            $stateDiff = $this->diffRelationState($beforeState, $afterState);
+
+            $query = (clone $constrained->getQuery())->applyScopes();
             $baseQuery = clone $query->getQuery();
 
             if (! empty($baseQuery->beforeQueryCallbacks)) {
@@ -351,6 +360,10 @@ class CacheKey
                 'sql' => $baseQuery->toSql(),
                 'bindings' => $this->normalizeValue($baseQuery->getBindings()),
             ];
+
+            if ($stateDiff !== []) {
+                $described['relationState'] = $stateDiff;
+            }
 
             $nestedEagerLoads = $query->getEagerLoads();
 
@@ -364,6 +377,50 @@ class CacheKey
 
             return [];
         }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function extractRelationState(Relation $relation): array
+    {
+        $state = [];
+
+        foreach (get_mangled_object_vars($relation) as $mangledName => $value) {
+            $name = str_contains($mangledName, "\0")
+                ? substr($mangledName, strrpos($mangledName, "\0") + 1)
+                : $mangledName;
+
+            if (in_array($name, ['query', 'parent', 'related', 'child', 'farParent', 'throughParent'], true)) {
+                continue;
+            }
+
+            if ($value instanceof EloquentBuilder || $value instanceof QueryBuilder || $value instanceof Model) {
+                continue;
+            }
+
+            $state[$name] = $value;
+        }
+
+        return $state;
+    }
+
+    /**
+     * @param array<string, mixed> $before
+     * @param array<string, mixed> $after
+     * @return array<string, mixed>
+     */
+    protected function diffRelationState(array $before, array $after): array
+    {
+        $diff = [];
+
+        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $key) {
+            if (! array_key_exists($key, $before) || ! array_key_exists($key, $after) || $before[$key] !== $after[$key]) {
+                $diff[$key] = $this->normalizeValue($after[$key] ?? null);
+            }
+        }
+
+        return $diff;
     }
 
     protected function getOrderByClauses(): string

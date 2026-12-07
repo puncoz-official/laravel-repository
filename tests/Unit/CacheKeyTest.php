@@ -227,3 +227,47 @@ it('throws UnkeyableValueException when eager-load SQL cannot be derived or for 
     expect(fn () => $cacheKey->normalizeForKey(fn () => 'x'))
         ->toThrow(UnkeyableValueException::class);
 });
+
+it('captures non-SQL relation state such as withDefault and BelongsToMany pivot modifiers', function () {
+    $makeCommentKey = fn ($builder) => (new CacheKey(
+        $builder,
+        Comment::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    ))->make();
+
+    $defaultConstraint = fn ($q) => $q->withDefault(['title' => config('test.who')]);
+
+    config()->set('test.who', 'alice');
+    $aliceDefault = $makeCommentKey(Comment::query()->with(['post' => $defaultConstraint]));
+
+    config()->set('test.who', 'bob');
+    $bobDefault = $makeCommentKey(Comment::query()->with(['post' => $defaultConstraint]));
+
+    config()->set('test.who', 'alice');
+    $aliceDefaultAgain = $makeCommentKey(Comment::query()->with(['post' => $defaultConstraint]));
+
+    expect($aliceDefault)->not->toBe($bobDefault)
+        ->and($aliceDefaultAgain)->toBe($aliceDefault)
+        ->and(fn () => $makeCommentKey(Comment::query()->with([
+            'post' => fn ($q) => $q->withDefault(fn (Post $p) => $p->title = config('test.who')),
+        ])))->toThrow(UnkeyableValueException::class);
+
+    $makePostKey = fn ($builder) => (new CacheKey(
+        $builder,
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    ))->make();
+
+    $pivotRole = $makePostKey(Post::query()->with(['relatedPosts' => fn ($q) => $q->withPivot('role')]));
+    $pivotScore = $makePostKey(Post::query()->with(['relatedPosts' => fn ($q) => $q->withPivot('score')]));
+    $pivotAlias = $makePostKey(Post::query()->with(['relatedPosts' => fn ($q) => $q->as('membership')]));
+    $pivotTimestamps = $makePostKey(Post::query()->with(['relatedPosts' => fn ($q) => $q->withTimestamps()]));
+    $pivotPlain = $makePostKey(Post::query()->with('relatedPosts'));
+
+    expect($pivotRole)->not->toBe($pivotScore)
+        ->and($pivotRole)->not->toBe($pivotPlain)
+        ->and($pivotAlias)->not->toBe($pivotPlain)
+        ->and($pivotTimestamps)->not->toBe($pivotPlain);
+});

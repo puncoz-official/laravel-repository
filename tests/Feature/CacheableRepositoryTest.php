@@ -999,3 +999,49 @@ it('aligns getCacheKey with applied filters and scopes without mutating reposito
 
     expect($posts->pluck('title')->all())->toBe(['third']);
 });
+
+it('does not leak withDefault relation state across callers when reading ambient state', function () {
+    $orphanComment = Comment::create(['post_id' => 999999, 'body' => 'orphan']);
+    $commentRepo = $this->app->make(CacheableCommentRepository::class);
+
+    $constraint = fn ($q) => $q->withDefault(['title' => config('test.who')]);
+
+    config()->set('test.who', 'alice');
+    [$aliceFirst, $aliceQueries1] = countQueries(
+        fn () => $commentRepo->with(['post' => $constraint])->find($orphanComment->id)
+    );
+    [$aliceSecond, $aliceQueries2] = countQueries(
+        fn () => $commentRepo->with(['post' => $constraint])->find($orphanComment->id)
+    );
+
+    config()->set('test.who', 'bob');
+    [$bobResult, $bobQueries] = countQueries(
+        fn () => $commentRepo->with(['post' => $constraint])->find($orphanComment->id)
+    );
+
+    expect($aliceQueries1)->toBeGreaterThan(0)
+        ->and($aliceQueries2)->toBe(0)
+        ->and($aliceFirst->post->title)->toBe('alice')
+        ->and($aliceSecond->post->title)->toBe('alice')
+        ->and($bobQueries)->toBeGreaterThan(0)
+        ->and($bobResult->post->title)->toBe('bob');
+
+    $closureDefault = fn ($q) => $q->withDefault(function (Post $post): void {
+        $post->title = config('test.who');
+    });
+
+    config()->set('test.who', 'alice-fn');
+    [$aliceFn, $aliceFnQueries] = countQueries(
+        fn () => $commentRepo->with(['post' => $closureDefault])->find($orphanComment->id)
+    );
+
+    config()->set('test.who', 'bob-fn');
+    [$bobFn, $bobFnQueries] = countQueries(
+        fn () => $commentRepo->with(['post' => $closureDefault])->find($orphanComment->id)
+    );
+
+    expect($aliceFnQueries)->toBeGreaterThan(0)
+        ->and($bobFnQueries)->toBeGreaterThan(0)
+        ->and($aliceFn->post->title)->toBe('alice-fn')
+        ->and($bobFn->post->title)->toBe('bob-fn');
+});
