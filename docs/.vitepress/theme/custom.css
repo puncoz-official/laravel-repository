@@ -94,8 +94,13 @@
 }
 
 @media (max-width: 959px) {
+  .VPHomeHero.has-image .main {
+    order: 1;
+  }
+
   .VPHomeHero.has-image .image {
-    margin: 28px 0 0;
+    order: 2;
+    margin: 32px 0 0;
     width: 100%;
     max-width: 100%;
   }
