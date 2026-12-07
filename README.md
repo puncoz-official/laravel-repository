@@ -7,6 +7,10 @@
 
 A lightweight and flexible implementation of the Repository Pattern for Laravel applications. This package provides a clean and consistent way to handle data access layers in your Laravel applications.
 
+## Documentation
+
+Full documentation is available at [https://puncoz-official.github.io/laravel-repository/](https://puncoz-official.github.io/laravel-repository/).
+
 ## Features
 
 - Clean and simple Repository Pattern implementation
