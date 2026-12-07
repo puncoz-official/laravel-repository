@@ -1,9 +1,13 @@
 <?php
 
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use JoBins\LaravelRepository\Cache\CacheKey;
 use JoBins\LaravelRepository\Exceptions\UnkeyableValueException;
+use JoBins\LaravelRepository\Tests\Fixtures\Enums\PostStatus;
+use JoBins\LaravelRepository\Tests\Fixtures\Enums\PostVisibility;
 use JoBins\LaravelRepository\Tests\Fixtures\Models\Comment;
 use JoBins\LaravelRepository\Tests\Fixtures\Models\Post;
 use JoBins\LaravelRepository\Tests\Fixtures\Repositories\CacheablePostRepository;
@@ -36,15 +40,80 @@ it('builds distinct cache keys for every SQL clause and differentiator', functio
         ->and($makeKey(Post::query()->where('created_at', '>', Carbon::parse('2026-01-01'))))->not->toBe($makeKey(Post::query()->where('created_at', '>', Carbon::parse('2026-01-02'))));
 });
 
-it('resolves involved models and tables across eager loads and joins', function () {
-    $builder = Post::query()
-        ->with('comments')
-        ->join('comments as c', 'c.post_id', '=', 'posts.id');
+it('differentiates BackedEnum, UnitEnum, and beforeQueryCallbacks in cache keys', function () {
+    $makeKey = fn ($builder) => (new CacheKey(
+        $builder,
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    ))->make();
 
-    $cacheKey = new CacheKey($builder, Post::class, CacheablePostRepository::class, 'test-prefix');
+    $draftKey = $makeKey(Post::query()->where('status', PostStatus::Draft));
+    $publishedKey = $makeKey(Post::query()->where('status', PostStatus::Published));
+    expect($draftKey)->not->toBe($publishedKey);
 
-    expect($cacheKey->getInvolvedModels())->toBe([Post::class, Comment::class])
-        ->and($cacheKey->getInvolvedTables())->toBe(['posts', 'comments']);
+    $publicKey = $makeKey(Post::query()->where('status', PostVisibility::Public));
+    $privateKey = $makeKey(Post::query()->where('status', PostVisibility::Private));
+    expect($publicKey)->not->toBe($privateKey);
+
+    $beforeA = Post::query();
+    $beforeA->getQuery()->beforeQuery(fn (QueryBuilder $q) => $q->where('views', '>', 10));
+
+    $beforeB = Post::query();
+    $beforeB->getQuery()->beforeQuery(fn (QueryBuilder $q) => $q->where('views', '>', 20));
+
+    expect($makeKey($beforeA))->not->toBe($makeKey($beforeB));
+});
+
+it('resolves involved models and tables across eager loads, AS/space/Expression joins, and subqueries', function () {
+    $asJoin = new CacheKey(
+        Post::query()->with('comments')->join('comments as c', 'c.post_id', '=', 'posts.id'),
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    );
+    expect($asJoin->getInvolvedModels())->toBe([Post::class, Comment::class])
+        ->and($asJoin->getInvolvedTables())->toBe(['posts', 'comments']);
+
+    $spaceJoin = new CacheKey(
+        Post::query()->join('comments c', 'c.post_id', '=', 'posts.id'),
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    );
+    expect($spaceJoin->getInvolvedTables())->toBe(['posts', 'comments']);
+
+    $expressionJoin = new CacheKey(
+        Post::query()->join(DB::raw('comments c'), 'c.post_id', '=', 'posts.id'),
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    );
+    expect($expressionJoin->getInvolvedTables())->toBe(['posts', 'comments']);
+
+    $whereHas = new CacheKey(
+        Post::query()->whereHas('comments'),
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    );
+    expect($whereHas->getInvolvedTables())->toBe(['posts', 'comments']);
+
+    $whereExists = new CacheKey(
+        Post::query()->whereExists(fn (QueryBuilder $q) => $q->from('comments')->whereColumn('comments.post_id', 'posts.id')),
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    );
+    expect($whereExists->getInvolvedTables())->toBe(['posts', 'comments']);
+
+    $withCount = new CacheKey(
+        Post::query()->withCount('comments'),
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    );
+    expect($withCount->getInvolvedTables())->toBe(['posts', 'comments']);
 });
 
 it('throws UnkeyableValueException for resources and objects holding resources without false positives on literal strings', function () {

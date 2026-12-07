@@ -532,20 +532,36 @@ it('auto-invalidates eager-loaded and joined queries when a related model change
 
     $this->repository->all();
     $this->repository->with('comments')->find($this->first->id);
+    $this->repository->scopeQuery(
+        fn (Builder $q) => $q->join(DB::raw('comments c'), 'c.post_id', '=', 'posts.id')->select('posts.*')
+    )->all();
 
     [, $eagerHit] = countQueries(fn () => $this->repository->with('comments')->find($this->first->id));
-    expect($eagerHit)->toBe(0);
+    [, $joinHit] = countQueries(
+        fn () => $this->repository->scopeQuery(
+            fn (Builder $q) => $q->join(DB::raw('comments c'), 'c.post_id', '=', 'posts.id')->select('posts.*')
+        )->all()
+    );
+    expect($eagerHit)->toBe(0)
+        ->and($joinHit)->toBe(0);
 
-    Comment::create(['post_id' => $this->first->id, 'body' => 'second-comment']);
+    Comment::create(['post_id' => $this->second->id, 'body' => 'second-comment']);
 
     [, $plainStillCached] = countQueries(fn () => $this->repository->all());
     [$freshWithComments, $eagerInvalidated] = countQueries(
         fn () => $this->repository->with('comments')->find($this->first->id)
     );
+    [$freshJoined, $joinInvalidated] = countQueries(
+        fn () => $this->repository->scopeQuery(
+            fn (Builder $q) => $q->join(DB::raw('comments c'), 'c.post_id', '=', 'posts.id')->select('posts.*')
+        )->all()
+    );
 
     expect($plainStillCached)->toBe(0)
         ->and($eagerInvalidated)->toBeGreaterThan(0)
-        ->and($freshWithComments->comments->pluck('body')->all())->toBe(['first-comment', 'second-comment']);
+        ->and($freshWithComments->comments->pluck('body')->all())->toBe(['first-comment'])
+        ->and($joinInvalidated)->toBeGreaterThan(0)
+        ->and($freshJoined->pluck('title')->all())->toBe(['first', 'second']);
 });
 
 it('bypasses cache inside a DB transaction and keeps cache clean on rollback', function () {
@@ -688,4 +704,87 @@ it('resets repository scope and skipCache state when applyScope throws an except
 
     $posts = $this->repository->all();
     expect($posts)->toHaveCount(3);
+});
+
+it('caches getWhere calls with closure conditions without treating them as unkeyable', function () {
+    Comment::create(['post_id' => $this->first->id, 'body' => 'match-first']);
+    Comment::create(['post_id' => $this->second->id, 'body' => 'match-second']);
+
+    $forFirst = fn ($q) => $q->select('post_id')->from('comments')->where('body', 'match-first')->limit(1);
+    $forSecond = fn ($q) => $q->select('post_id')->from('comments')->where('body', 'match-second')->limit(1);
+
+    [$firstResult, $firstQueries] = countQueries(fn () => $this->repository->getWhere(['id' => $forFirst]));
+    [$secondResult, $secondQueries] = countQueries(fn () => $this->repository->getWhere(['id' => $forFirst]));
+    $otherResult = $this->repository->getWhere(['id' => $forSecond]);
+
+    expect($firstQueries)->toBeGreaterThan(0)
+        ->and($secondQueries)->toBe(0)
+        ->and($firstResult->pluck('title')->all())->toBe(['first'])
+        ->and($secondResult->pluck('title')->all())->toBe(['first'])
+        ->and($otherResult->pluck('title')->all())->toBe(['second']);
+});
+
+it('falls back to an uncached read and resets repository state when a query value is unkeyable', function () {
+    $stream = fopen('php://memory', 'rb');
+
+    try {
+        $holder = new class ($stream) {
+            public function __construct(public mixed $handle)
+            {
+            }
+
+            public function __toString(): string
+            {
+                return 'published';
+            }
+        };
+
+        [$first, $firstQueries] = countQueries(
+            fn () => $this->repository
+                ->scopeQuery(fn (Builder $q) => $q->where('views', '>', 0))
+                ->getByField('status', $holder)
+        );
+        [$second, $secondQueries] = countQueries(
+            fn () => $this->repository
+                ->scopeQuery(fn (Builder $q) => $q->where('views', '>', 0))
+                ->getByField('status', $holder)
+        );
+
+        expect($firstQueries)->toBeGreaterThan(0)
+            ->and($secondQueries)->toBeGreaterThan(0)
+            ->and($first->pluck('title')->all())->toBe(['first', 'third'])
+            ->and($second->pluck('title')->all())->toBe(['first', 'third']);
+
+        $normal = $this->repository->all();
+        [, $normalCachedQueries] = countQueries(fn () => $this->repository->all());
+        expect($normal)->toHaveCount(3)
+            ->and($normalCachedQueries)->toBe(0);
+    } finally {
+        fclose($stream);
+    }
+});
+
+it('auto-invalidates whereHas and withCount subquery caches when related models change', function () {
+    Comment::create(['post_id' => $this->first->id, 'body' => 'one']);
+
+    $withHas = $this->repository->scopeQuery(fn (Builder $q) => $q->whereHas('comments'))->all();
+    $withCount = $this->repository->scopeQuery(fn (Builder $q) => $q->withCount('comments'))->find($this->first->id);
+
+    expect($withHas->pluck('title')->all())->toBe(['first'])
+        ->and($withCount->comments_count)->toBe(1);
+
+    Comment::create(['post_id' => $this->second->id, 'body' => 'two']);
+    Comment::create(['post_id' => $this->first->id, 'body' => 'three']);
+
+    [$freshHas, $hasQueries] = countQueries(
+        fn () => $this->repository->scopeQuery(fn (Builder $q) => $q->whereHas('comments'))->all()
+    );
+    [$freshCount, $countQueries] = countQueries(
+        fn () => $this->repository->scopeQuery(fn (Builder $q) => $q->withCount('comments'))->find($this->first->id)
+    );
+
+    expect($hasQueries)->toBeGreaterThan(0)
+        ->and($freshHas->pluck('title')->all())->toBe(['first', 'second'])
+        ->and($countQueries)->toBeGreaterThan(0)
+        ->and($freshCount->comments_count)->toBe(2);
 });

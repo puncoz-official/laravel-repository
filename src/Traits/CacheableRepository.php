@@ -45,11 +45,14 @@ trait CacheableRepository
 
     public function getCacheKey(string $method, array $args = []): string
     {
-        $cache = $this->repositoryCache();
-        $cacheKey = $this->makeCacheKeyBuilder();
+        return $this->buildCacheKey($this->makeCacheKeyBuilder(), $method, $args);
+    }
 
+    protected function buildCacheKey(CacheKey $cacheKey, string $method, array $args = []): string
+    {
+        $cache = $this->repositoryCache();
         $columns = $this->extractColumnsFromArgs($method, $args);
-        $differentiator = $this->buildKeyDifferentiator($method, $args);
+        $differentiator = $this->buildKeyDifferentiator($cacheKey, $method, $args);
         $rawKey = $cacheKey->make($columns, null, $differentiator);
 
         if ($cache->supportsTags()) {
@@ -248,7 +251,7 @@ trait CacheableRepository
             $this->applyScope();
 
             $cacheKeyBuilder = $this->makeCacheKeyBuilder();
-            $key = $this->getCacheKey($method, $args);
+            $key = $this->buildCacheKey($cacheKeyBuilder, $method, $args);
             $minutes = $this->getCacheMinutes();
 
             return $this->repositoryCache()->remember(
@@ -325,11 +328,11 @@ trait CacheableRepository
         return new RepositoryCache();
     }
 
-    protected function buildKeyDifferentiator(string $method, array $args): string
+    protected function buildKeyDifferentiator(CacheKey $cacheKey, string $method, array $args): string
     {
         $payload = [
             'method' => $method,
-            'args' => $args,
+            'args' => $cacheKey->normalizeForKey($args),
             'page' => $method === 'paginate' ? Paginator::resolveCurrentPage() : null,
             'path' => $method === 'paginate' ? Paginator::resolveCurrentPath() : null,
             'transformer' => [

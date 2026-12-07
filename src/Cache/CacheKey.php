@@ -139,15 +139,7 @@ class CacheKey
             $tables[] = $this->model->getTable();
         }
 
-        if (is_string($this->query->from) && $this->query->from !== '') {
-            $tables[] = $this->stripTableAlias($this->query->from);
-        }
-
-        foreach ($this->query->joins ?? [] as $join) {
-            if ($join instanceof JoinClause && is_string($join->table)) {
-                $tables[] = $this->stripTableAlias($join->table);
-            }
-        }
+        $tables = array_merge($tables, $this->extractTablesFromQuery($this->query));
 
         foreach ($this->getInvolvedModels() as $modelClass) {
             if ($modelClass === $this->modelClass && $this->model !== null) {
@@ -160,6 +152,18 @@ class CacheKey
         }
 
         return array_values(array_unique(array_filter($tables)));
+    }
+
+    public function normalizeForKey(mixed $value): mixed
+    {
+        $this->hasUnkeyableValue = false;
+        $normalized = $this->normalizeValue($value);
+
+        if ($this->hasUnkeyableValue) {
+            throw new UnkeyableValueException('Unable to build deterministic cache key for value.');
+        }
+
+        return $normalized;
     }
 
     protected function getCachePrefix(): string
@@ -332,6 +336,7 @@ class CacheKey
 
         try {
             $cloned = clone $this->query;
+            $cloned->applyBeforeQueryCallbacks();
 
             return '-beforeQuery:' . $this->encodeSegment([
                 'sql' => $cloned->toSql(),
@@ -528,10 +533,122 @@ class CacheKey
         ];
     }
 
+    /**
+     * @return array<int, string>
+     */
+    protected function extractTablesFromQuery(QueryBuilder $query): array
+    {
+        $tables = [];
+
+        if (is_string($query->from) && $query->from !== '') {
+            $tables[] = $this->stripTableAlias($query->from);
+        } elseif ($query->from instanceof Expression) {
+            $tables = array_merge($tables, $this->extractTablesFromExpression($query->from));
+        }
+
+        foreach ($query->joins ?? [] as $join) {
+            if (! $join instanceof JoinClause) {
+                continue;
+            }
+
+            if (is_string($join->table) && $join->table !== '') {
+                $tables[] = $this->stripTableAlias($join->table);
+            } elseif ($join->table instanceof Expression) {
+                $tables = array_merge($tables, $this->extractTablesFromExpression($join->table));
+            }
+
+            $tables = array_merge($tables, $this->extractTablesFromWheres($join->wheres));
+        }
+
+        foreach ($query->columns ?? [] as $column) {
+            if ($column instanceof Expression) {
+                $tables = array_merge($tables, $this->extractTablesFromExpression($column));
+            }
+        }
+
+        $tables = array_merge($tables, $this->extractTablesFromWheres($query->wheres));
+
+        foreach ($query->unions ?? [] as $union) {
+            $unionQuery = $union['query'] ?? null;
+
+            if ($unionQuery instanceof EloquentBuilder) {
+                $tables = array_merge($tables, $this->extractTablesFromQuery($unionQuery->getQuery()));
+            } elseif ($unionQuery instanceof QueryBuilder) {
+                $tables = array_merge($tables, $this->extractTablesFromQuery($unionQuery));
+            }
+        }
+
+        return $tables;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function extractTablesFromWheres(array $wheres): array
+    {
+        $tables = [];
+
+        foreach ($wheres as $where) {
+            if (! is_array($where)) {
+                continue;
+            }
+
+            $nested = $where['query'] ?? null;
+
+            if ($nested instanceof EloquentBuilder) {
+                $tables = array_merge($tables, $this->extractTablesFromQuery($nested->getQuery()));
+            } elseif ($nested instanceof QueryBuilder) {
+                $tables = array_merge($tables, $this->extractTablesFromQuery($nested));
+            }
+
+            if (($where['column'] ?? null) instanceof Expression) {
+                $tables = array_merge($tables, $this->extractTablesFromExpression($where['column']));
+            }
+
+            if (($where['sql'] ?? null) instanceof Expression) {
+                $tables = array_merge($tables, $this->extractTablesFromExpression($where['sql']));
+            }
+        }
+
+        return $tables;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function extractTablesFromExpression(Expression $expression): array
+    {
+        $raw = trim((string) $expression->getValue($this->query->getGrammar()));
+
+        if ($raw === '') {
+            return [];
+        }
+
+        $tables = [];
+
+        if (preg_match_all('/\b(?:from|join)\s+[`"\[]?([a-zA-Z0-9_.]+)[`"\]]?/i', $raw, $matches)) {
+            foreach ($matches[1] as $match) {
+                $tables[] = $this->stripTableAlias($match);
+            }
+        }
+
+        if ($tables === [] && ! str_contains($raw, '(') && ! str_contains($raw, ')')) {
+            $tables[] = $this->stripTableAlias($raw);
+        }
+
+        return $tables;
+    }
+
     protected function stripTableAlias(string $table): string
     {
-        $parts = preg_split('/\s+as\s+/i', trim($table));
+        $parts = preg_split('/\s+/', trim($table));
+        $name = trim($parts[0] ?? $table, '`"[]');
 
-        return trim($parts[0] ?? $table);
+        if (str_contains($name, '.')) {
+            $segments = explode('.', $name);
+            $name = trim(end($segments), '`"[]');
+        }
+
+        return $name;
     }
 }
