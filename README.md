@@ -18,6 +18,17 @@ A lightweight and flexible implementation of the Repository Pattern for Laravel 
 - Eloquent model integration
 - Flexible and extensible architecture
 
+## Requirements
+
+| Package | PHP | Laravel |
+|---------|-----|---------|
+| 2.x (unreleased) | ^8.2 (Laravel 13 requires ^8.3) | 12.74+, 13.44.1+ |
+| 1.x | ^8.0 | 9 - 13 |
+
+Laravel 9, 10 and 11 are not supported: every release of those lines is affected by security advisory
+[PKSA-mdq4-51ck-6kdq](https://packagist.org/security-advisories/PKSA-mdq4-51ck-6kdq), and the minimums above are the
+first Laravel releases not affected by any published advisory.
+
 ## Installation
 
 You can install the package via composer:
@@ -81,7 +92,7 @@ class RepositoryServiceProvider extends ServiceProvider
     }
 }
 ```
-In Laravel 11 and 12, manually register your service provider in bootstrap/providers.php:
+In Laravel 12 and 13, manually register your service provider in bootstrap/providers.php:
 ```php
 return [
     // Other service providers...
