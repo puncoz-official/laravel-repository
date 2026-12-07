@@ -15,50 +15,6 @@ class RepositoryCache
 {
     private const VERSION_TTL_SECONDS = 315360000;
 
-    /**
-     * @var array<string, bool>
-     */
-    protected static array $trackedModels = [];
-
-    /**
-     * @var array<string, bool>
-     */
-    protected static array $trackedTables = [];
-
-    /**
-     * @param array<int, string> $models
-     * @param array<int, string> $tables
-     */
-    public static function registerTracked(array $models, array $tables = []): void
-    {
-        foreach ($models as $modelClass) {
-            if ($modelClass !== '') {
-                self::$trackedModels[$modelClass] = true;
-            }
-        }
-
-        foreach ($tables as $table) {
-            if ($table !== '') {
-                self::$trackedTables[$table] = true;
-            }
-        }
-    }
-
-    public static function isTracked(string $modelClass, ?string $table = null): bool
-    {
-        if (isset(self::$trackedModels[$modelClass])) {
-            return true;
-        }
-
-        return $table !== null && $table !== '' && isset(self::$trackedTables[$table]);
-    }
-
-    public static function resetTracked(): void
-    {
-        self::$trackedModels = [];
-        self::$trackedTables = [];
-    }
-
     public function isEnabled(): bool
     {
         return (bool) config('repository.cache.enabled', true);
@@ -176,8 +132,6 @@ class RepositoryCache
         int $minutes,
         Closure $callback
     ): mixed {
-        self::registerTracked($models, $tables);
-
         $store = $this->store();
         $ttlSeconds = max(0, $minutes * 60);
 
@@ -238,13 +192,13 @@ class RepositoryCache
                 $flushed = true;
 
                 if ($flushModel) {
-                    $flushed = $store->tags([$this->tagForModel($modelClass)])->flush();
                     $this->bumpVersionKey($this->versionKeyForModel($modelClass), false);
+                    $flushed = $store->tags([$this->tagForModel($modelClass)])->flush();
                 }
 
                 if ($flushTable) {
-                    $flushed = $store->tags([$this->tagForTable($table)])->flush() && $flushed;
                     $this->bumpVersionKey($this->versionKeyForTable($table), false);
+                    $flushed = $store->tags([$this->tagForTable($table)])->flush() && $flushed;
                 }
 
                 return $flushed;

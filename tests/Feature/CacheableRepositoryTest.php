@@ -38,7 +38,6 @@ beforeEach(function () {
     config()->set('repository.cache.prefix', 'laravel-repository');
 
     Cache::store('array')->flush();
-    RepositoryCache::resetTracked();
 
     $this->first = Post::create(['title' => 'first', 'status' => 'published', 'views' => 10]);
     $this->second = Post::create(['title' => 'second', 'status' => 'draft', 'views' => 20]);
@@ -52,7 +51,6 @@ afterEach(function () {
     Paginator::currentPageResolver(fn () => 1);
     Paginator::currentPathResolver(fn () => '/');
     Carbon::setTestNow();
-    RepositoryCache::resetTracked();
 
     if ($this->fileCachePath !== null) {
         (new Filesystem())->deleteDirectory($this->fileCachePath);
@@ -934,20 +932,19 @@ it('does not write or flush cache for untracked models and succeeds when the cac
         ->and($createdDuringOutage->title)->toBe('untracked-during-outage');
 });
 
-it('invalidates cached reads across processes when static tracked state is reset on tag and file stores', function () {
+it('invalidates cached reads across fresh repository instances on tag and file stores', function () {
     $comment = Comment::create(['post_id' => $this->first->id, 'body' => 'initial-tag']);
 
     $this->repository->all();
     $this->repository->with('comments')->find($this->first->id);
 
-    RepositoryCache::resetTracked();
-
     Post::create(['title' => 'cross-process-tag-post', 'status' => 'published', 'views' => 5]);
     $comment->update(['body' => 'updated-tag-cross-process']);
 
-    [$freshPosts, $postQueries] = countQueries(fn () => $this->repository->all());
+    $freshTagRepo = $this->app->make(CacheablePostRepository::class);
+    [$freshPosts, $postQueries] = countQueries(fn () => $freshTagRepo->all());
     [$freshWithComments, $commentQueries] = countQueries(
-        fn () => $this->repository->with('comments')->find($this->first->id)
+        fn () => $freshTagRepo->with('comments')->find($this->first->id)
     );
 
     expect($postQueries)->toBeGreaterThan(0)
@@ -960,14 +957,13 @@ it('invalidates cached reads across processes when static tracked state is reset
     $this->repository->all();
     $this->repository->with('comments')->find($this->first->id);
 
-    RepositoryCache::resetTracked();
-
     Post::create(['title' => 'cross-process-file-post', 'status' => 'published', 'views' => 6]);
     $comment->update(['body' => 'updated-file-cross-process']);
 
-    [$freshFilePosts, $filePostQueries] = countQueries(fn () => $this->repository->all());
+    $freshFileRepo = $this->app->make(CacheablePostRepository::class);
+    [$freshFilePosts, $filePostQueries] = countQueries(fn () => $freshFileRepo->all());
     [$freshFileWithComments, $fileCommentQueries] = countQueries(
-        fn () => $this->repository->with('comments')->find($this->first->id)
+        fn () => $freshFileRepo->with('comments')->find($this->first->id)
     );
 
     expect($filePostQueries)->toBeGreaterThan(0)
@@ -1011,8 +1007,15 @@ it('resets skipCache after write methods so subsequent reads are still cached', 
 });
 
 it('does not store stale data when a flush occurs during the callback even when tag namespaces do not rotate', function () {
-    Cache::extend('constant-tag-array', function () {
-        $store = new class () extends ArrayStore {
+    $versionAtFlush = null;
+
+    Cache::extend('constant-tag-array', function () use (&$versionAtFlush) {
+        $store = new class ($versionAtFlush) extends ArrayStore {
+            public function __construct(private mixed &$versionAtFlush)
+            {
+                parent::__construct();
+            }
+
             public function tags($names): TaggedCache
             {
                 $names = is_array($names) ? $names : func_get_args();
@@ -1029,7 +1032,20 @@ it('does not store stale data when a flush occurs during the callback even when 
                     }
                 };
 
-                return new TaggedCache($this, $tagSet);
+                return new class ($this, $tagSet, $this->versionAtFlush) extends TaggedCache {
+                    public function __construct(ArrayStore $store, TagSet $tags, private mixed &$versionAtFlush)
+                    {
+                        parent::__construct($store, $tags);
+                    }
+
+                    public function flush(): bool
+                    {
+                        $cache = new RepositoryCache();
+                        $this->versionAtFlush ??= $cache->versionSignature([Post::class], ['posts']);
+
+                        return parent::flush();
+                    }
+                };
             }
         };
 
@@ -1042,13 +1058,15 @@ it('does not store stale data when a flush occurs during the callback even when 
     $cache = new RepositoryCache();
     $tagged = $cache->store()->tags($cache->tagsFor([Post::class], ['posts']));
     $namespaceBefore = $tagged->getTags()->getNamespace();
+    $versionBefore = null;
 
     $staleResult = $cache->remember(
         [Post::class],
         ['posts'],
         'race-key',
         60,
-        function () use ($cache): string {
+        function () use ($cache, &$versionBefore): string {
+            $versionBefore = $cache->versionSignature([Post::class], ['posts']);
             $cache->flushForModel(Post::class, 'posts');
 
             return 'stale-value';
@@ -1066,6 +1084,8 @@ it('does not store stale data when a flush occurs during the callback even when 
     );
 
     expect($namespaceAfter)->toBe($namespaceBefore)
+        ->and($versionAtFlush)->not->toBeNull()
+        ->and($versionAtFlush)->not->toBe($versionBefore)
         ->and($staleResult)->toBe('stale-value')
         ->and($freshResult)->toBe('fresh-value');
 });

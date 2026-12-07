@@ -412,7 +412,7 @@ $rawUsers = $repository
 
 ## Repository Caching
 
-Query caching is opt-in per repository. Implement `CacheableInterface` and use the `CacheableRepository` trait on any repository extending `LaravelRepository`. Repositories that do not opt in behave exactly as before.
+Query caching is opt-in per repository. Implement `CacheableInterface` and use the `CacheableRepository` trait on any repository extending `LaravelRepository`. Repositories that do not opt in never cache reads; while `repository.cache.enabled` is `true`, Eloquent model writes perform two cheap cache lookups (checking the model and table tracked/version keys) and never flush untracked models. Setting `repository.cache.enabled` to `false` disables those lookups completely.
 
 ```php
 use App\Models\Post;
@@ -467,6 +467,7 @@ return [
 - **Automatic invalidation:** The model's cache is automatically flushed on `create`, `update`, `updateOrCreate`, `delete`, `deleteWhere`, `deleteWhereIn`, and `deleteWhereNotIn` through the repository, as well as on Eloquent model events (`created`, `updated`, `deleted`, `restored`, `forceDeleted`) for models and tables that have been read through a cacheable repository so writes outside the repository stay consistent. Queries with eager-loaded relations (`with(...)`) or `join(...)` clauses are also tracked against the related models and tables, so changes to related models automatically invalidate those queries without touching unrelated cached queries. Note: mass operations that bypass Eloquent model events — such as `Model::query()->update(...)`, `Model::where(...)->delete()`, or raw `DB::table(...)->update(...)` / `delete()` — do not fire model events and will leave cached reads stale until TTL expires; call `$repository->flushCache()` manually after those writes.
 - **Transaction safety:** Reads executed inside an open database transaction bypass the cache so uncommitted rows are never cached. Write invalidations are deferred via `afterCommit`, keeping the cache intact on rollback and flushing cleanly after commit.
 - **Tag & non-tag stores:** Stores that support cache tags (such as `redis`, `memcached`, `array`) flush via model and table tags (only for tracked models/tables on global model events). Non-taggable stores (such as `file` and `database`) automatically fall back to atomic per-model and per-table version tokens.
+- **Cache-aside consistency windows:** As with any cache-aside design, a narrow check-then-put race window remains possible between the version re-check and the `put` call under extreme concurrency. In addition, on taggable stores such as Redis, if a tracked-marker key is evicted while tagged entries survive, global model-event invalidation will be skipped for that model until TTL expires (or `$repository->flushCache()` is called manually).
 
 ### Bypassing and Flushing Cache
 
