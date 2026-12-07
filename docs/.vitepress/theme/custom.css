@@ -1,3 +1,7 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --vp-c-brand-1: #5b3fd9;
   --vp-c-brand-2: #4c32c2;
@@ -198,45 +202,4 @@
   border-radius: 0.65rem;
   overflow: hidden;
   border: 1px solid var(--vp-c-divider);
-}
-
-/* Home quick-start section */
-.home-showcase {
-  max-width: 1152px;
-  margin: 2.5rem auto 0;
-  padding-top: 2rem;
-  border-top: 1px solid var(--vp-c-divider);
-}
-
-.home-showcase-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.25rem;
-  margin-top: 1rem;
-}
-
-@media (max-width: 768px) {
-  .home-showcase-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.home-showcase-card {
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 0.9rem;
-  padding: 1.25rem 1.4rem;
-  background: var(--vp-c-bg-soft);
-}
-
-.home-showcase-card h3 {
-  margin: 0 0 0.5rem !important;
-  font-size: 1rem;
-  border-top: none !important;
-  padding-top: 0 !important;
-}
-
-.home-showcase-card p {
-  margin: 0 0 0.75rem;
-  color: var(--vp-c-text-2);
-  font-size: 0.92rem;
 }

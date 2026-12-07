@@ -7,7 +7,7 @@ interface CodeTab {
   lines: string[]
   command: string
   badge: string
-  badgeColor: 'green' | 'violet' | 'cyan'
+  badgeClass: string
   outputLines: string[]
   summaryLabel: string
   summaryValue: string
@@ -19,23 +19,23 @@ const tabs: CodeTab[] = [
     id: 'repository',
     filename: 'PostRepository.php',
     lines: [
-      `<span class="hl-kw">class</span> <span class="hl-cls">PostEloquentRepository</span> <span class="hl-kw">extends</span> <span class="hl-cls">LaravelRepository</span>`,
-      `    <span class="hl-kw">implements</span> <span class="hl-cls">PostRepository</span>, <span class="hl-cls">CacheableInterface</span>`,
+      `<span class="text-pink-400">class</span> <span class="text-sky-300">PostEloquentRepository</span> <span class="text-pink-400">extends</span> <span class="text-sky-300">LaravelRepository</span>`,
+      `    <span class="text-pink-400">implements</span> <span class="text-sky-300">PostRepository</span>, <span class="text-sky-300">CacheableInterface</span>`,
       `{`,
-      `    <span class="hl-kw">use</span> <span class="hl-cls">CacheableRepository</span>;`,
+      `    <span class="text-pink-400">use</span> <span class="text-sky-300">CacheableRepository</span>;`,
       ``,
-      `    <span class="hl-kw">protected</span> <span class="hl-var">$cacheMinutes</span> <span class="hl-op">=</span> <span class="hl-num">60</span>;`,
-      `    <span class="hl-kw">protected</span> <span class="hl-var">$cacheOnly</span> <span class="hl-op">=</span> [<span class="hl-str">'all'</span>, <span class="hl-str">'paginate'</span>, <span class="hl-str">'find'</span>];`,
+      `    <span class="text-pink-400">protected</span> <span class="text-slate-200">$cacheMinutes</span> <span class="text-purple-400">=</span> <span class="text-amber-300">60</span>;`,
+      `    <span class="text-pink-400">protected</span> <span class="text-slate-200">$cacheOnly</span> <span class="text-purple-400">=</span> [<span class="text-cyan-200">'all'</span>, <span class="text-cyan-200">'paginate'</span>, <span class="text-cyan-200">'find'</span>];`,
       ``,
-      `    <span class="hl-kw">public function</span> <span class="hl-fn">model</span>(): <span class="hl-cls">string</span>`,
+      `    <span class="text-pink-400">public function</span> <span class="text-emerald-300">model</span>(): <span class="text-sky-300">string</span>`,
       `    {`,
-      `        <span class="hl-kw">return</span> <span class="hl-cls">Post</span>::<span class="hl-kw">class</span>;`,
+      `        <span class="text-pink-400">return</span> <span class="text-sky-300">Post</span>::<span class="text-pink-400">class</span>;`,
       `    }`,
       `}`,
     ],
-    command: '$posts = $repository->with(\'comments\')->paginate(15);',
+    command: "$posts = $repository->with('comments')->paginate(15);",
     badge: 'CACHE HIT',
-    badgeColor: 'green',
+    badgeClass: 'bg-emerald-400 text-zinc-950',
     outputLines: [
       '✓ key: laravel-repository:posts:paginate:p1 (TTL 60m)',
       '✓ auto-invalidated on Post & Comment writes (afterCommit)',
@@ -48,22 +48,22 @@ const tabs: CodeTab[] = [
     id: 'filter',
     filename: 'PostListFilter.php',
     lines: [
-      `<span class="hl-kw">class</span> <span class="hl-cls">PostListFilter</span> <span class="hl-kw">extends</span> <span class="hl-cls">Filterable</span>`,
+      `<span class="text-pink-400">class</span> <span class="text-sky-300">PostListFilter</span> <span class="text-pink-400">extends</span> <span class="text-sky-300">Filterable</span>`,
       `{`,
-      `    <span class="hl-kw">public function</span> <span class="hl-fn">searchFilter</span>(<span class="hl-cls">Builder</span> <span class="hl-var">$query</span>, ?<span class="hl-cls">string</span> <span class="hl-var">$term</span>): <span class="hl-cls">Builder</span>`,
+      `    <span class="text-pink-400">public function</span> <span class="text-emerald-300">searchFilter</span>(<span class="text-sky-300">Builder</span> <span class="text-slate-200">$query</span>, ?<span class="text-sky-300">string</span> <span class="text-slate-200">$term</span>): <span class="text-sky-300">Builder</span>`,
       `    {`,
-      `        <span class="hl-kw">return</span> <span class="hl-var">$query</span><span class="hl-op">-></span><span class="hl-fn">where</span>(<span class="hl-str">'title'</span>, <span class="hl-str">'like'</span>, <span class="hl-str">"%{$term}%"</span>);`,
+      `        <span class="text-pink-400">return</span> <span class="text-slate-200">$query</span><span class="text-purple-400">-&gt;</span><span class="text-emerald-300">where</span>(<span class="text-cyan-200">'title'</span>, <span class="text-cyan-200">'like'</span>, <span class="text-cyan-200">"%{$term}%"</span>);`,
       `    }`,
       ``,
-      `    <span class="hl-kw">public function</span> <span class="hl-fn">statusFilter</span>(<span class="hl-cls">Builder</span> <span class="hl-var">$query</span>, ?<span class="hl-cls">string</span> <span class="hl-var">$status</span>): <span class="hl-cls">Builder</span>`,
+      `    <span class="text-pink-400">public function</span> <span class="text-emerald-300">statusFilter</span>(<span class="text-sky-300">Builder</span> <span class="text-slate-200">$query</span>, ?<span class="text-sky-300">string</span> <span class="text-slate-200">$status</span>): <span class="text-sky-300">Builder</span>`,
       `    {`,
-      `        <span class="hl-kw">return</span> <span class="hl-var">$query</span><span class="hl-op">-></span><span class="hl-fn">where</span>(<span class="hl-str">'status'</span>, <span class="hl-var">$status</span>);`,
+      `        <span class="text-pink-400">return</span> <span class="text-slate-200">$query</span><span class="text-purple-400">-&gt;</span><span class="text-emerald-300">where</span>(<span class="text-cyan-200">'status'</span>, <span class="text-slate-200">$status</span>);`,
       `    }`,
       `}`,
     ],
     command: '$repository->filter(new PostListFilter($request->all()))->all();',
     badge: 'FILTERED',
-    badgeColor: 'violet',
+    badgeClass: 'bg-violet-400 text-zinc-950',
     outputLines: [
       '✓ search → searchFilter() · status → statusFilter()',
       '✓ preHook → filterMethods → postHook',
@@ -76,23 +76,23 @@ const tabs: CodeTab[] = [
     id: 'transformer',
     filename: 'PostTransformer.php',
     lines: [
-      `<span class="hl-kw">class</span> <span class="hl-cls">PostTransformer</span> <span class="hl-kw">extends</span> <span class="hl-cls">TransformerAbstract</span>`,
+      `<span class="text-pink-400">class</span> <span class="text-sky-300">PostTransformer</span> <span class="text-pink-400">extends</span> <span class="text-sky-300">TransformerAbstract</span>`,
       `{`,
-      `    <span class="hl-kw">protected array</span> <span class="hl-var">$availableIncludes</span> <span class="hl-op">=</span> [<span class="hl-str">'comments'</span>];`,
+      `    <span class="text-pink-400">protected array</span> <span class="text-slate-200">$availableIncludes</span> <span class="text-purple-400">=</span> [<span class="text-cyan-200">'comments'</span>];`,
       ``,
-      `    <span class="hl-kw">public function</span> <span class="hl-fn">transform</span>(<span class="hl-cls">Post</span> <span class="hl-var">$post</span>): <span class="hl-cls">array</span>`,
+      `    <span class="text-pink-400">public function</span> <span class="text-emerald-300">transform</span>(<span class="text-sky-300">Post</span> <span class="text-slate-200">$post</span>): <span class="text-sky-300">array</span>`,
       `    {`,
-      `        <span class="hl-kw">return</span> [`,
-      `            <span class="hl-str">'id'</span> <span class="hl-op">=></span> <span class="hl-var">$post</span><span class="hl-op">-></span>id,`,
-      `            <span class="hl-str">'title'</span> <span class="hl-op">=></span> <span class="hl-var">$post</span><span class="hl-op">-></span>title,`,
-      `            <span class="hl-str">'status'</span> <span class="hl-op">=></span> <span class="hl-var">$post</span><span class="hl-op">-></span>status,`,
+      `        <span class="text-pink-400">return</span> [`,
+      `            <span class="text-cyan-200">'id'</span> <span class="text-purple-400">=&gt;</span> <span class="text-slate-200">$post</span><span class="text-purple-400">-&gt;</span>id,`,
+      `            <span class="text-cyan-200">'title'</span> <span class="text-purple-400">=&gt;</span> <span class="text-slate-200">$post</span><span class="text-purple-400">-&gt;</span>title,`,
+      `            <span class="text-cyan-200">'status'</span> <span class="text-purple-400">=&gt;</span> <span class="text-slate-200">$post</span><span class="text-purple-400">-&gt;</span>status,`,
       `        ];`,
       `    }`,
       `}`,
     ],
-    command: '$repository->setTransformer(PostTransformer::class)->setIncludes(\'comments\')->find(1);',
+    command: "$repository->setTransformer(PostTransformer::class)->setIncludes('comments')->find(1);",
     badge: 'FRACTAL',
-    badgeColor: 'cyan',
+    badgeClass: 'bg-sky-400 text-zinc-950',
     outputLines: [
       '✓ Serialized with DataArraySerializer',
       '✓ Transformer & includes tracked in cache key',
@@ -105,24 +105,24 @@ const tabs: CodeTab[] = [
     id: 'controller',
     filename: 'PostController.php',
     lines: [
-      `<span class="hl-kw">class</span> <span class="hl-cls">PostController</span> <span class="hl-kw">extends</span> <span class="hl-cls">Controller</span>`,
+      `<span class="text-pink-400">class</span> <span class="text-sky-300">PostController</span> <span class="text-pink-400">extends</span> <span class="text-sky-300">Controller</span>`,
       `{`,
-      `    <span class="hl-kw">public function</span> <span class="hl-fn">__construct</span>(`,
-      `        <span class="hl-kw">private</span> <span class="hl-cls">PostRepository</span> <span class="hl-var">$posts</span>`,
+      `    <span class="text-pink-400">public function</span> <span class="text-emerald-300">__construct</span>(`,
+      `        <span class="text-pink-400">private</span> <span class="text-sky-300">PostRepository</span> <span class="text-slate-200">$posts</span>`,
       `    ) {}`,
       ``,
-      `    <span class="hl-kw">public function</span> <span class="hl-fn">index</span>(<span class="hl-cls">Request</span> <span class="hl-var">$request</span>)`,
+      `    <span class="text-pink-400">public function</span> <span class="text-emerald-300">index</span>(<span class="text-sky-300">Request</span> <span class="text-slate-200">$request</span>)`,
       `    {`,
-      `        <span class="hl-kw">return</span> <span class="hl-var">$this</span><span class="hl-op">-></span>posts`,
-      `            <span class="hl-op">-></span><span class="hl-fn">filter</span>(<span class="hl-kw">new</span> <span class="hl-cls">PostListFilter</span>(<span class="hl-var">$request</span><span class="hl-op">-></span><span class="hl-fn">all</span>()))`,
-      `            <span class="hl-op">-></span><span class="hl-fn">orderBy</span>(<span class="hl-str">'created_at'</span>, <span class="hl-str">'desc'</span>)`,
-      `            <span class="hl-op">-></span><span class="hl-fn">paginate</span>(<span class="hl-num">15</span>);`,
+      `        <span class="text-pink-400">return</span> <span class="text-slate-200">$this</span><span class="text-purple-400">-&gt;</span>posts`,
+      `            <span class="text-purple-400">-&gt;</span><span class="text-emerald-300">filter</span>(<span class="text-pink-400">new</span> <span class="text-sky-300">PostListFilter</span>(<span class="text-slate-200">$request</span><span class="text-purple-400">-&gt;</span><span class="text-emerald-300">all</span>()))`,
+      `            <span class="text-purple-400">-&gt;</span><span class="text-emerald-300">orderBy</span>(<span class="text-cyan-200">'created_at'</span>, <span class="text-cyan-200">'desc'</span>)`,
+      `            <span class="text-purple-400">-&gt;</span><span class="text-emerald-300">paginate</span>(<span class="text-amber-300">15</span>);`,
       `    }`,
       `}`,
     ],
     command: 'php artisan make:repository Post',
     badge: 'CREATED',
-    badgeColor: 'green',
+    badgeClass: 'bg-emerald-400 text-zinc-950',
     outputLines: [
       '✓ app/Repositories/PostEloquentRepository.php',
       '✓ app/Repositories/PostRepository.php',
@@ -138,253 +138,73 @@ const activeTab = computed(() => tabs.find((t) => t.id === activeId.value) ?? ta
 </script>
 
 <template>
-  <div class="hero-code-shell">
-    <div class="hero-code-tabs" role="tablist" aria-label="Code examples">
+  <div
+    class="w-full max-w-[580px] overflow-hidden rounded-2xl border border-white/10 bg-[#16161b] text-left font-mono shadow-2xl ring-1 ring-violet-500/15"
+  >
+    <div
+      class="flex gap-1 overflow-x-auto border-b border-white/10 bg-white/[0.02] px-3"
+      role="tablist"
+      aria-label="Code examples"
+    >
       <button
         v-for="tab in tabs"
         :key="tab.id"
         type="button"
         role="tab"
         :aria-selected="tab.id === activeTab.id"
-        :class="['hero-code-tab', { active: tab.id === activeTab.id }]"
+        :class="[
+          'relative cursor-pointer whitespace-nowrap border-0 bg-transparent px-3 py-3 font-mono text-xs transition-colors',
+          tab.id === activeTab.id
+            ? 'font-medium text-white after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-t after:bg-violet-400'
+            : 'text-zinc-400 hover:text-zinc-200',
+        ]"
         @click="activeId = tab.id"
       >
         {{ tab.filename }}
       </button>
     </div>
 
-    <div class="hero-code-body">
-      <pre class="hero-code-pre"><code><span
+    <div class="p-5">
+      <pre class="m-0 overflow-x-auto bg-transparent p-0 text-[13px] leading-relaxed text-zinc-200"><code><span
         v-for="(line, idx) in activeTab.lines"
         :key="`${activeTab.id}-${idx}`"
-        class="hero-code-line"
+        class="block"
         v-html="line || ' '"
       /></code></pre>
 
-      <div class="hero-code-terminal">
-        <div class="hero-term-cmd">
-          <span class="hero-term-prompt">$</span>
+      <div class="mt-4 rounded-xl border border-white/[0.07] bg-[#0e0e12] px-4 py-3 text-xs leading-relaxed text-zinc-400">
+        <div class="flex gap-2 overflow-x-auto whitespace-nowrap pb-1.5 text-zinc-300">
+          <span class="select-none text-zinc-500">$</span>
           <span>{{ activeTab.command }}</span>
         </div>
-        <div class="hero-term-status">
-          <span :class="['hero-term-badge', `badge-${activeTab.badgeColor}`]">
+
+        <div class="mb-1 flex items-center gap-2">
+          <span
+            :class="[
+              'inline-block rounded px-1.5 py-0.5 text-[11px] font-bold tracking-wider',
+              activeTab.badgeClass,
+            ]"
+          >
             {{ activeTab.badge }}
           </span>
-          <span class="hero-term-title">{{ activeTab.filename }}</span>
+          <span class="font-medium text-zinc-100">{{ activeTab.filename }}</span>
         </div>
+
         <div
           v-for="(out, i) in activeTab.outputLines"
           :key="i"
-          class="hero-term-out"
+          class="pl-0.5 text-emerald-300"
         >
           {{ out }}
         </div>
-        <div class="hero-term-summary">
-          <span class="hero-term-label">{{ activeTab.summaryLabel }}</span>
-          <span class="hero-term-val">{{ activeTab.summaryValue }}</span>
-          <span class="hero-term-dot">·</span>
-          <span class="hero-term-meta">{{ activeTab.summaryMeta }}</span>
+
+        <div class="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2 text-[11.5px]">
+          <span class="text-zinc-400">{{ activeTab.summaryLabel }}</span>
+          <span class="text-emerald-400">{{ activeTab.summaryValue }}</span>
+          <span class="text-zinc-600">·</span>
+          <span class="text-violet-400">{{ activeTab.summaryMeta }}</span>
         </div>
       </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-.hero-code-shell {
-  width: 100%;
-  max-width: 580px;
-  border-radius: 14px;
-  background: #16161b;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow:
-    0 24px 60px -15px rgba(0, 0, 0, 0.45),
-    0 0 0 1px rgba(91, 63, 217, 0.12);
-  overflow: hidden;
-  text-align: left;
-  font-family: var(--vp-font-family-mono);
-}
-
-.hero-code-tabs {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0 0.75rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.02);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.hero-code-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.hero-code-tab {
-  position: relative;
-  padding: 0.78rem 0.7rem;
-  font-size: 0.78rem;
-  font-family: var(--vp-font-family-mono);
-  color: #8e8e9e;
-  white-space: nowrap;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  transition: color 0.15s ease;
-}
-
-.hero-code-tab:hover {
-  color: #e4e4ec;
-}
-
-.hero-code-tab.active {
-  color: #ffffff;
-  font-weight: 500;
-}
-
-.hero-code-tab.active::after {
-  content: '';
-  position: absolute;
-  left: 0.35rem;
-  right: 0.35rem;
-  bottom: 0;
-  height: 2px;
-  background: #8b74f5;
-  border-radius: 2px 2px 0 0;
-}
-
-.hero-code-body {
-  padding: 1.1rem 1.2rem 1.15rem;
-}
-
-.hero-code-pre {
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  overflow-x: auto;
-  font-size: 0.8rem;
-  line-height: 1.65;
-  color: #e4e4ec;
-}
-
-.hero-code-line {
-  display: block;
-}
-
-:deep(.hl-kw) {
-  color: #f472b6;
-}
-
-:deep(.hl-cls) {
-  color: #7dd3fc;
-}
-
-:deep(.hl-fn) {
-  color: #86efac;
-}
-
-:deep(.hl-str) {
-  color: #a5f3fc;
-}
-
-:deep(.hl-var) {
-  color: #e2e8f0;
-}
-
-:deep(.hl-op) {
-  color: #c084fc;
-}
-
-:deep(.hl-num) {
-  color: #fcd34d;
-}
-
-.hero-code-terminal {
-  margin-top: 1rem;
-  padding: 0.85rem 0.95rem;
-  border-radius: 10px;
-  background: #0e0e12;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 0.74rem;
-  line-height: 1.6;
-  color: #a1a1b0;
-}
-
-.hero-term-cmd {
-  display: flex;
-  gap: 0.45rem;
-  color: #d4d4df;
-  overflow-x: auto;
-  white-space: nowrap;
-  padding-bottom: 0.35rem;
-}
-
-.hero-term-prompt {
-  color: #6b6b7b;
-  user-select: none;
-}
-
-.hero-term-status {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  margin-bottom: 0.3rem;
-}
-
-.hero-term-badge {
-  display: inline-block;
-  padding: 0.05rem 0.42rem;
-  border-radius: 4px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #0b0b0e;
-}
-
-.badge-green {
-  background: #4ade80;
-}
-
-.badge-violet {
-  background: #a78bfa;
-}
-
-.badge-cyan {
-  background: #38bdf8;
-}
-
-.hero-term-title {
-  color: #f4f4f8;
-  font-weight: 500;
-}
-
-.hero-term-out {
-  color: #86efac;
-  padding-left: 0.2rem;
-}
-
-.hero-term-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-top: 0.35rem;
-  padding-top: 0.35rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: 0.72rem;
-}
-
-.hero-term-label {
-  color: #8e8e9e;
-}
-
-.hero-term-val {
-  color: #4ade80;
-}
-
-.hero-term-dot {
-  color: #525260;
-}
-
-.hero-term-meta {
-  color: #a78bfa;
-}
-</style>

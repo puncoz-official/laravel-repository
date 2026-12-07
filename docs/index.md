@@ -37,7 +37,7 @@ features:
     details: Supports PHP 8.0+ and Laravel 9 through 13, verified with Pest and Larastan static analysis.
 ---
 
-<div class="home-showcase">
+<div class="mx-auto mt-10 max-w-6xl border-t border-zinc-200/80 pt-8 dark:border-zinc-800">
 
 ## Quick Install
 

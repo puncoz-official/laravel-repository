@@ -1,6 +1,10 @@
+import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vitepress'
 
 export default defineConfig({
+  vite: {
+    plugins: [tailwindcss()],
+  },
   title: 'Laravel Repository',
   description: 'A lightweight and flexible implementation of the Repository Pattern for Laravel applications.',
   base: '/laravel-repository/',
