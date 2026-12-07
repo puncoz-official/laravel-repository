@@ -6,7 +6,14 @@ export default defineConfig({
   base: '/laravel-repository/',
   lastUpdated: true,
 
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/laravel-repository/logo.svg' }],
+  ],
+
   themeConfig: {
+    logo: '/logo.svg',
+    siteTitle: 'Laravel Repository',
+
     nav: [
       { text: 'Guide', link: '/guide/getting-started' },
       { text: 'Caching', link: '/guide/caching' },

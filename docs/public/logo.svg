@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="lr-grad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b74f5"/>
+      <stop offset="55%" stop-color="#5b3fd9"/>
+      <stop offset="100%" stop-color="#3f27a8"/>
+    </linearGradient>
+    <linearGradient id="lr-light" x1="14" y1="12" x2="50" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#e5e0ff" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#lr-grad)"/>
+  <path d="M32 15L50 24L32 33L14 24L32 15Z" fill="url(#lr-light)"/>
+  <path d="M14 32L32 41L50 32" stroke="#ffffff" stroke-opacity="0.88" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14 40L32 49L50 40" stroke="#ffffff" stroke-opacity="0.58" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
