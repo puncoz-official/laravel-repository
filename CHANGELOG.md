@@ -16,6 +16,10 @@ All notable changes to `laravel-repository` will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+* Opt-in repository-level query caching via `CacheableInterface` and `CacheableRepository` trait, with per-repository `$cacheMinutes`, `$cacheOnly`, and `$cacheExcept` options, global `repository.cache` configuration, `skipCache()` / `flushCache()` escape hatches, automatic invalidation on repository writes and Eloquent model events, and version-key fallback for non-taggable cache stores.
+
 ### Changed
 
 * PHPStan (Larastan) now runs at level 5 instead of level 9. The level 9 config had never passed, so it gave no signal; level 5 passes with no baseline and can be raised later. `checkOctaneCompatibility` stays enabled.

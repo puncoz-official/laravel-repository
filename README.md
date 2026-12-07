@@ -14,6 +14,7 @@ A lightweight and flexible implementation of the Repository Pattern for Laravel 
 - Data transformation using Fractal
 - Scope query support
 - Soft delete handling
+- Opt-in repository-level query caching with automatic invalidation
 - Eloquent model integration
 - Flexible and extensible architecture
 
@@ -407,6 +408,76 @@ $users = $repository
 $rawUsers = $repository
     ->skipTransformer()
     ->all(); // Returns raw data
+```
+
+## Repository Caching
+
+Query caching is opt-in per repository. Implement `CacheableInterface` and use the `CacheableRepository` trait on any repository extending `LaravelRepository`. Repositories that do not opt in behave exactly as before.
+
+```php
+use App\Models\Post;
+use JoBins\LaravelRepository\Contracts\CacheableInterface;
+use JoBins\LaravelRepository\LaravelRepository;
+use JoBins\LaravelRepository\Traits\CacheableRepository;
+
+class PostRepository extends LaravelRepository implements CacheableInterface
+{
+    use CacheableRepository;
+
+    // Optional: override default cache lifetime (in minutes)
+    protected $cacheMinutes = 90;
+
+    // Optional: cache only these read methods (takes precedence over $cacheExcept)
+    protected $cacheOnly = ['all', 'paginate'];
+
+    // Optional: cache all read methods except these
+    // protected $cacheExcept = ['find'];
+
+    public function model(): string
+    {
+        return Post::class;
+    }
+}
+```
+
+### Configuration
+
+Publish `config/repository.php` to customize global cache defaults:
+
+```php
+return [
+    'pagination' => [
+        'limit' => 10,
+    ],
+
+    'cache' => [
+        'enabled' => true,                 // Globally enable or disable repository caching
+        'minutes' => 60,                   // Default TTL in minutes when $cacheMinutes is not set
+        'store' => null,                   // Cache store name (null uses Laravel's default store)
+        'prefix' => 'laravel-repository',  // Prefix for cache keys, tags, and version keys
+    ],
+];
+```
+
+### How It Works
+
+- **Read methods only:** `all`, `paginate`, `find`, `findByField`, `getByField`, `getWhere`, `getWhereIn`, `getWhereNotIn`, and `getWhereBetween` are cached. Write methods are never cached.
+- **Method filtering:** If `$cacheOnly` is non-empty, only listed methods are cached (even if `$cacheExcept` is also set). Otherwise, if `$cacheExcept` is non-empty, all read methods except those listed are cached. When neither is set, all read methods are cached.
+- **Collision-free keys:** Cache keys incorporate the repository class, model class, method name, arguments, applied query state (filters, scopes, `where`, `orderBy`, `with`, soft-delete scopes), current pagination page, and active transformer/includes state.
+- **Automatic invalidation:** The model's cache is automatically flushed on `create`, `update`, `updateOrCreate`, `delete`, `deleteWhere`, `deleteWhereIn`, and `deleteWhereNotIn` through the repository, as well as on Eloquent model events (`created`, `updated`, `deleted`, `restored`, `forceDeleted`) so writes outside the repository stay consistent.
+- **Tag & non-tag stores:** Stores that support cache tags (such as `redis`, `memcached`, `array`) flush via model tags. Non-taggable stores (such as `file` and `database`) automatically fall back to a per-model version key.
+
+### Bypassing and Flushing Cache
+
+```php
+// Bypass cache for a single call
+$freshPosts = $repository->skipCache()->all();
+
+// Manually flush this repository's model cache
+$repository->flushCache();
+
+// Disable caching globally at runtime
+config()->set('repository.cache.enabled', false);
 ```
 
 ## Testing

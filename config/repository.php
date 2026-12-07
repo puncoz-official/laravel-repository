@@ -9,4 +9,16 @@ return [
     'pagination' => [
         'limit' => 10,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Repository Cache Configuration
+    |--------------------------------------------------------------------------
+    */
+    'cache' => [
+        'enabled' => true,
+        'minutes' => 60,
+        'store' => null,
+        'prefix' => 'laravel-repository',
+    ],
 ];
