@@ -190,10 +190,10 @@ class RepositoryCache
                 return $cached;
             }
 
-            $namespaceBefore = $tagged->getTags()->getNamespace();
+            $versionBefore = $this->versionSignature($models, $tables);
             $value = $callback();
 
-            if ($tagged->getTags()->getNamespace() === $namespaceBefore) {
+            if ($this->versionSignature($models, $tables) === $versionBefore) {
                 $tagged->put($key, $value, $ttlSeconds);
             }
 
@@ -226,24 +226,25 @@ class RepositoryCache
             $store = $this->store();
 
             if ($store instanceof LaravelCacheRepository && $store->getStore() instanceof TaggableStore) {
-                $tags = [];
+                $flushModel = ! $onlyIfTracked || $store->has($this->trackedKeyForModel($modelClass));
+                $flushTable = $table !== null
+                    && $table !== ''
+                    && (! $onlyIfTracked || $store->has($this->trackedKeyForTable($table)));
 
-                if (! $onlyIfTracked || $store->has($this->trackedKeyForModel($modelClass))) {
-                    $tags[] = $this->tagForModel($modelClass);
-                }
-
-                if ($table !== null && $table !== '' && (! $onlyIfTracked || $store->has($this->trackedKeyForTable($table)))) {
-                    $tags[] = $this->tagForTable($table);
-                }
-
-                if ($tags === []) {
+                if (! $flushModel && ! $flushTable) {
                     return false;
                 }
 
                 $flushed = true;
 
-                foreach ($tags as $tag) {
-                    $flushed = $store->tags([$tag])->flush() && $flushed;
+                if ($flushModel) {
+                    $flushed = $store->tags([$this->tagForModel($modelClass)])->flush();
+                    $this->bumpVersionKey($this->versionKeyForModel($modelClass), false);
+                }
+
+                if ($flushTable) {
+                    $flushed = $store->tags([$this->tagForTable($table)])->flush() && $flushed;
+                    $this->bumpVersionKey($this->versionKeyForTable($table), false);
                 }
 
                 return $flushed;

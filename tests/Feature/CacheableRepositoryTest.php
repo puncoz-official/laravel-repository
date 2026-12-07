@@ -1,6 +1,10 @@
 <?php
 
-use Illuminate\Cache\Events\CacheEvent;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Events\KeyForgotten;
+use Illuminate\Cache\Events\KeyWritten;
+use Illuminate\Cache\TaggedCache;
+use Illuminate\Cache\TagSet;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Filesystem\Filesystem;
@@ -908,18 +912,68 @@ it('does not leak rows across callers when getWhere or scopeQuery closures read 
         ->and($secondScope->pluck('title')->all())->toBe(['second']);
 });
 
-it('does not touch the cache store on model writes when no cacheable repository has read that model', function () {
-    $cacheEvents = 0;
+it('does not write or flush cache for untracked models and succeeds when the cache store is down', function () {
+    $mutations = 0;
 
-    Event::listen(CacheEvent::class, function () use (&$cacheEvents): void {
-        $cacheEvents++;
+    Event::listen([KeyWritten::class, KeyForgotten::class], function () use (&$mutations): void {
+        $mutations++;
     });
 
     $post = Post::create(['title' => 'untracked-post', 'status' => 'draft', 'views' => 0]);
     $post->update(['title' => 'untracked-post-updated']);
     $post->delete();
 
-    expect($cacheEvents)->toBe(0);
+    expect($mutations)->toBe(0);
+
+    Cache::shouldReceive('store')
+        ->andThrow(new RuntimeException('Cache store unreachable'));
+
+    $createdDuringOutage = Post::create(['title' => 'untracked-during-outage', 'status' => 'draft', 'views' => 0]);
+
+    expect($createdDuringOutage->exists)->toBeTrue()
+        ->and($createdDuringOutage->title)->toBe('untracked-during-outage');
+});
+
+it('invalidates cached reads across processes when static tracked state is reset on tag and file stores', function () {
+    $comment = Comment::create(['post_id' => $this->first->id, 'body' => 'initial-tag']);
+
+    $this->repository->all();
+    $this->repository->with('comments')->find($this->first->id);
+
+    RepositoryCache::resetTracked();
+
+    Post::create(['title' => 'cross-process-tag-post', 'status' => 'published', 'views' => 5]);
+    $comment->update(['body' => 'updated-tag-cross-process']);
+
+    [$freshPosts, $postQueries] = countQueries(fn () => $this->repository->all());
+    [$freshWithComments, $commentQueries] = countQueries(
+        fn () => $this->repository->with('comments')->find($this->first->id)
+    );
+
+    expect($postQueries)->toBeGreaterThan(0)
+        ->and($freshPosts->pluck('title')->all())->toContain('cross-process-tag-post')
+        ->and($commentQueries)->toBeGreaterThan(0)
+        ->and($freshWithComments->comments->pluck('body')->all())->toBe(['updated-tag-cross-process']);
+
+    configureFileCacheStore($this);
+
+    $this->repository->all();
+    $this->repository->with('comments')->find($this->first->id);
+
+    RepositoryCache::resetTracked();
+
+    Post::create(['title' => 'cross-process-file-post', 'status' => 'published', 'views' => 6]);
+    $comment->update(['body' => 'updated-file-cross-process']);
+
+    [$freshFilePosts, $filePostQueries] = countQueries(fn () => $this->repository->all());
+    [$freshFileWithComments, $fileCommentQueries] = countQueries(
+        fn () => $this->repository->with('comments')->find($this->first->id)
+    );
+
+    expect($filePostQueries)->toBeGreaterThan(0)
+        ->and($freshFilePosts->pluck('title')->all())->toContain('cross-process-file-post')
+        ->and($fileCommentQueries)->toBeGreaterThan(0)
+        ->and($freshFileWithComments->comments->pluck('body')->all())->toBe(['updated-file-cross-process']);
 });
 
 it('does not break model saves when the cache store throws during invalidation', function () {
@@ -956,8 +1010,38 @@ it('resets skipCache after write methods so subsequent reads are still cached', 
         ->and($secondRead->pluck('title')->all())->toContain('created-after-skip');
 });
 
-it('does not store stale data under a fresh tag namespace when a flush occurs during the callback', function () {
+it('does not store stale data when a flush occurs during the callback even when tag namespaces do not rotate', function () {
+    Cache::extend('constant-tag-array', function () {
+        $store = new class () extends ArrayStore {
+            public function tags($names): TaggedCache
+            {
+                $names = is_array($names) ? $names : func_get_args();
+
+                $tagSet = new class ($this, $names) extends TagSet {
+                    public function tagId($name): string
+                    {
+                        return "tag:{$name}:entries";
+                    }
+
+                    public function resetTag($name): string
+                    {
+                        return "tag:{$name}:entries";
+                    }
+                };
+
+                return new TaggedCache($this, $tagSet);
+            }
+        };
+
+        return Cache::repository($store);
+    });
+
+    config()->set('cache.stores.constant_tag_test', ['driver' => 'constant-tag-array']);
+    config()->set('repository.cache.store', 'constant_tag_test');
+
     $cache = new RepositoryCache();
+    $tagged = $cache->store()->tags($cache->tagsFor([Post::class], ['posts']));
+    $namespaceBefore = $tagged->getTags()->getNamespace();
 
     $staleResult = $cache->remember(
         [Post::class],
@@ -971,6 +1055,8 @@ it('does not store stale data under a fresh tag namespace when a flush occurs du
         }
     );
 
+    $namespaceAfter = $tagged->getTags()->getNamespace();
+
     $freshResult = $cache->remember(
         [Post::class],
         ['posts'],
@@ -979,7 +1065,8 @@ it('does not store stale data under a fresh tag namespace when a flush occurs du
         fn (): string => 'fresh-value'
     );
 
-    expect($staleResult)->toBe('stale-value')
+    expect($namespaceAfter)->toBe($namespaceBefore)
+        ->and($staleResult)->toBe('stale-value')
         ->and($freshResult)->toBe('fresh-value');
 });
 
