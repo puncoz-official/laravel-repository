@@ -18,3 +18,7 @@ parameters:
             identifier: method.notFound
             message: '#^Call to an undefined method League\\Fractal\\TransformerAbstract::transform\(\)\.$#'
             path: src/Fractal/CustomScope.php
+        # Opt-in trait consumed by application repositories outside this package.
+        -
+            identifier: trait.unused
+            path: src/Traits/CacheableRepository.php

@@ -28,7 +28,11 @@ it('registers the generator commands', function (string $command) {
 })->with(['make:repository', 'make:transformer', 'make:filter']);
 
 it('merges the package configuration', function () {
-    expect(config('repository.pagination.limit'))->toBe(10);
+    expect(config('repository.pagination.limit'))->toBe(10)
+        ->and(config('repository.cache.enabled'))->toBeTrue()
+        ->and(config('repository.cache.minutes'))->toBe(60)
+        ->and(config('repository.cache.store'))->toBeNull()
+        ->and(config('repository.cache.prefix'))->toBe('laravel-repository');
 });
 
 it('publishes the configuration file', function () {

@@ -78,6 +78,7 @@ abstract class TestCase extends Orchestra
             $table->id();
             $table->foreignId('post_id');
             $table->string('body');
+            $table->nullableMorphs('commentable');
             $table->timestamps();
         });
     }
