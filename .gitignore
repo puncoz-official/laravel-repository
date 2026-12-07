@@ -5,7 +5,8 @@
 build
 composer.lock
 coverage
-docs
+docs/.vitepress/cache
+docs/.vitepress/dist
 phpunit.xml
 phpstan.neon
 testbench.yaml
