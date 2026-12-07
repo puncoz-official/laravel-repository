@@ -116,8 +116,11 @@ trait CacheableRepository
 
         return $this->rememberRead(
             'findByField',
-            [$field, $value, $columns],
-            fn () => $this->model->where($field, $value)->firstOrFail($columns)
+            [$columns],
+            fn () => $this->model->firstOrFail($columns),
+            function () use ($field, $value): void {
+                $this->model = $this->model->where($field, $value);
+            }
         );
     }
 
@@ -131,8 +134,11 @@ trait CacheableRepository
 
         return $this->rememberRead(
             'getByField',
-            [$field, $value, $columns],
-            fn () => $this->model->where($field, $value)->get($columns)
+            [$columns],
+            fn () => $this->model->get($columns),
+            function () use ($field, $value): void {
+                $this->model = $this->model->where($field, $value);
+            }
         );
     }
 
@@ -146,8 +152,11 @@ trait CacheableRepository
 
         return $this->rememberRead(
             'getWhere',
-            [$conditions, $columns],
-            fn () => $this->model->where($conditions)->get($columns)
+            [$columns],
+            fn () => $this->model->get($columns),
+            function () use ($conditions): void {
+                $this->model = $this->model->where($conditions);
+            }
         );
     }
 
@@ -244,11 +253,19 @@ trait CacheableRepository
         $this->flushCacheOnWrite();
     }
 
-    protected function rememberRead(string $method, array $args, Closure $query): mixed
-    {
+    protected function rememberRead(
+        string $method,
+        array $args,
+        Closure $query,
+        ?Closure $prepareQuery = null
+    ): mixed {
         try {
             $this->applyFilters();
             $this->applyScope();
+
+            if ($prepareQuery !== null) {
+                $prepareQuery();
+            }
 
             $cacheKeyBuilder = $this->makeCacheKeyBuilder();
             $key = $this->buildCacheKey($cacheKeyBuilder, $method, $args);

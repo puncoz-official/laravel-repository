@@ -788,3 +788,117 @@ it('auto-invalidates whereHas and withCount subquery caches when related models 
         ->and($countQueries)->toBeGreaterThan(0)
         ->and($freshCount->comments_count)->toBe(2);
 });
+
+it('does not leak eager-loaded rows across callers when a constraint closure reads ambient state', function () {
+    Comment::create(['post_id' => $this->first->id, 'body' => 'alice-private']);
+    Comment::create(['post_id' => $this->first->id, 'body' => 'bob-private']);
+
+    $constraint = fn ($q) => $q->where('body', config('test.who') . '-private');
+
+    config()->set('test.who', 'alice');
+    [$aliceFirst, $aliceQueries1] = countQueries(
+        fn () => $this->repository->with(['comments' => $constraint])->find($this->first->id)
+    );
+    [$aliceSecond, $aliceQueries2] = countQueries(
+        fn () => $this->repository->with(['comments' => $constraint])->find($this->first->id)
+    );
+
+    config()->set('test.who', 'bob');
+    [$bobResult, $bobQueries] = countQueries(
+        fn () => $this->repository->with(['comments' => $constraint])->find($this->first->id)
+    );
+
+    expect($aliceQueries1)->toBeGreaterThan(0)
+        ->and($aliceQueries2)->toBe(0)
+        ->and($aliceFirst->comments->pluck('body')->all())->toBe(['alice-private'])
+        ->and($aliceSecond->comments->pluck('body')->all())->toBe(['alice-private'])
+        ->and($bobQueries)->toBeGreaterThan(0)
+        ->and($bobResult->comments->pluck('body')->all())->toBe(['bob-private']);
+});
+
+it('keys nested dot eager-load constraints by ambient SQL and falls back to uncached reads for morphTo', function () {
+    Comment::create([
+        'post_id' => $this->first->id,
+        'body' => 'nested-comment',
+        'commentable_type' => Post::class,
+        'commentable_id' => $this->first->id,
+    ]);
+
+    $nestedConstraint = fn ($q) => $q->where('title', config('test.title'));
+
+    config()->set('test.title', 'first');
+    [$matchFirst, $matchQueries1] = countQueries(
+        fn () => $this->repository->with(['comments.post' => $nestedConstraint])->find($this->first->id)
+    );
+    [$matchSecond, $matchQueries2] = countQueries(
+        fn () => $this->repository->with(['comments.post' => $nestedConstraint])->find($this->first->id)
+    );
+
+    config()->set('test.title', 'missing');
+    [$missResult, $missQueries] = countQueries(
+        fn () => $this->repository->with(['comments.post' => $nestedConstraint])->find($this->first->id)
+    );
+
+    expect($matchQueries1)->toBeGreaterThan(0)
+        ->and($matchQueries2)->toBe(0)
+        ->and($matchFirst->comments->first()->post?->title)->toBe('first')
+        ->and($matchSecond->comments->first()->post?->title)->toBe('first')
+        ->and($missQueries)->toBeGreaterThan(0)
+        ->and($missResult->comments->first()->post)->toBeNull();
+
+    $commentRepo = $this->app->make(CacheableCommentRepository::class);
+    [$morphFirst, $morphQueries1] = countQueries(fn () => $commentRepo->with('commentable')->all());
+    [$morphSecond, $morphQueries2] = countQueries(fn () => $commentRepo->with('commentable')->all());
+
+    expect($morphQueries1)->toBeGreaterThan(0)
+        ->and($morphQueries2)->toBeGreaterThan(0)
+        ->and($morphFirst->first()->commentable?->id)->toBe($this->first->id)
+        ->and($morphSecond->first()->commentable?->id)->toBe($this->first->id);
+
+    [$nestedMorph, $nestedMorphQueries] = countQueries(
+        fn () => $this->repository->with('comments.commentable')->find($this->first->id)
+    );
+
+    expect($nestedMorphQueries)->toBeGreaterThan(0)
+        ->and($nestedMorph->comments->first()->commentable?->id)->toBe($this->first->id);
+});
+
+it('does not leak rows across callers when getWhere or scopeQuery closures read ambient state', function () {
+    Comment::create(['post_id' => $this->first->id, 'body' => 'alice-comment']);
+    Comment::create(['post_id' => $this->second->id, 'body' => 'bob-comment']);
+
+    $whereClosure = fn ($q) => $q->select('post_id')
+        ->from('comments')
+        ->where('body', config('test.who') . '-comment')
+        ->limit(1);
+
+    config()->set('test.who', 'alice');
+    [$aliceWhere1, $aliceWhereQueries1] = countQueries(fn () => $this->repository->getWhere(['id' => $whereClosure]));
+    [$aliceWhere2, $aliceWhereQueries2] = countQueries(fn () => $this->repository->getWhere(['id' => $whereClosure]));
+
+    config()->set('test.who', 'bob');
+    [$bobWhere, $bobWhereQueries] = countQueries(fn () => $this->repository->getWhere(['id' => $whereClosure]));
+
+    expect($aliceWhereQueries1)->toBeGreaterThan(0)
+        ->and($aliceWhereQueries2)->toBe(0)
+        ->and($aliceWhere1->pluck('title')->all())->toBe(['first'])
+        ->and($aliceWhere2->pluck('title')->all())->toBe(['first'])
+        ->and($bobWhereQueries)->toBeGreaterThan(0)
+        ->and($bobWhere->pluck('title')->all())->toBe(['second']);
+
+    $scopeClosure = fn (Builder $q) => $q->where('title', config('test.who'));
+
+    config()->set('test.who', 'first');
+    [$firstScope1, $firstScopeQueries1] = countQueries(fn () => $this->repository->scopeQuery($scopeClosure)->all());
+    [$firstScope2, $firstScopeQueries2] = countQueries(fn () => $this->repository->scopeQuery($scopeClosure)->all());
+
+    config()->set('test.who', 'second');
+    [$secondScope, $secondScopeQueries] = countQueries(fn () => $this->repository->scopeQuery($scopeClosure)->all());
+
+    expect($firstScopeQueries1)->toBeGreaterThan(0)
+        ->and($firstScopeQueries2)->toBe(0)
+        ->and($firstScope1->pluck('title')->all())->toBe(['first'])
+        ->and($firstScope2->pluck('title')->all())->toBe(['first'])
+        ->and($secondScopeQueries)->toBeGreaterThan(0)
+        ->and($secondScope->pluck('title')->all())->toBe(['second']);
+});

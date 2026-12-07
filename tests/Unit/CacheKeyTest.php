@@ -143,3 +143,87 @@ it('throws UnkeyableValueException for resources and objects holding resources w
         fclose($stream);
     }
 });
+
+it('keys eager-load constraint closures by resulting SQL and bindings rather than file and line', function () {
+    $makeKey = fn ($builder) => (new CacheKey(
+        $builder,
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    ))->make();
+
+    $constraint = fn ($q) => $q->where('body', config('test.who') . '-private');
+
+    config()->set('test.who', 'alice');
+    $aliceKey = $makeKey(Post::query()->with(['comments' => $constraint]));
+
+    config()->set('test.who', 'bob');
+    $bobKey = $makeKey(Post::query()->with(['comments' => $constraint]));
+
+    config()->set('test.who', 'alice');
+    $aliceAgainKey = $makeKey(Post::query()->with(['comments' => $constraint]));
+
+    expect($aliceKey)->not->toBe($bobKey)
+        ->and($aliceAgainKey)->toBe($aliceKey);
+
+    $nestedConstraint = fn ($q) => $q->where('status', config('test.status'));
+
+    config()->set('test.status', 'published');
+    $nestedPublished = $makeKey(Post::query()->with(['comments.post' => $nestedConstraint]));
+
+    config()->set('test.status', 'draft');
+    $nestedDraft = $makeKey(Post::query()->with(['comments.post' => $nestedConstraint]));
+
+    config()->set('test.status', 'published');
+    $nestedPublishedAgain = $makeKey(Post::query()->with(['comments.post' => $nestedConstraint]));
+
+    expect($nestedPublished)->not->toBe($nestedDraft)
+        ->and($nestedPublishedAgain)->toBe($nestedPublished);
+
+    $innerWith = fn ($q) => $q->with(['post' => fn ($pq) => $pq->where('status', config('test.status'))]);
+
+    config()->set('test.status', 'published');
+    $innerPublished = $makeKey(Post::query()->with(['comments' => $innerWith]));
+
+    config()->set('test.status', 'draft');
+    $innerDraft = $makeKey(Post::query()->with(['comments' => $innerWith]));
+
+    expect($innerPublished)->not->toBe($innerDraft);
+});
+
+it('throws UnkeyableValueException when eager-load SQL cannot be derived or for morphTo and raw closures', function () {
+    $makePostKey = fn ($builder) => (new CacheKey(
+        $builder,
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    ))->make();
+
+    $makeCommentKey = fn ($builder) => (new CacheKey(
+        $builder,
+        Comment::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    ))->make();
+
+    expect(fn () => $makePostKey(Post::query()->with(['missingRelation' => fn ($q) => $q->where('id', 1)])))
+        ->toThrow(UnkeyableValueException::class)
+        ->and(fn () => $makeCommentKey(Comment::query()->with('commentable')))
+        ->toThrow(UnkeyableValueException::class)
+        ->and(fn () => $makeCommentKey(Comment::query()->with(['commentable' => fn ($q) => $q->where('id', 1)])))
+        ->toThrow(UnkeyableValueException::class)
+        ->and(fn () => $makePostKey(Post::query()->with('comments.commentable')))
+        ->toThrow(UnkeyableValueException::class)
+        ->and(fn () => $makePostKey(Post::query()->with(['comments' => fn () => throw new RuntimeException('boom')])))
+        ->toThrow(UnkeyableValueException::class);
+
+    $cacheKey = new CacheKey(
+        Post::query(),
+        Post::class,
+        CacheablePostRepository::class,
+        'test-prefix'
+    );
+
+    expect(fn () => $cacheKey->normalizeForKey(fn () => 'x'))
+        ->toThrow(UnkeyableValueException::class);
+});

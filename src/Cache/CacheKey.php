@@ -9,12 +9,12 @@ use Illuminate\Contracts\Database\Eloquent\Builder as BuilderContract;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Str;
 use JoBins\LaravelRepository\Exceptions\UnkeyableValueException;
-use ReflectionFunction;
 use SplObjectStorage;
 use Throwable;
 use UnitEnum;
@@ -110,12 +110,14 @@ class CacheKey
                 }
 
                 try {
-                    $relation = $current->{$segment}();
+                    $relation = Relation::noConstraints(
+                        static fn () => $current->newInstance()->{$segment}()
+                    );
                 } catch (Throwable) {
                     break;
                 }
 
-                if (! $relation instanceof Relation) {
+                if (! $relation instanceof Relation || $relation instanceof MorphTo) {
                     break;
                 }
 
@@ -261,13 +263,107 @@ class CacheKey
             return '';
         }
 
-        $with = [];
+        if ($this->model === null) {
+            return $this->markUnkeyable();
+        }
 
-        foreach ($this->eagerLoads as $relation => $constraint) {
-            $with[$relation] = $this->describeClosure($constraint);
+        $with = $this->describeEagerLoads($this->model, $this->eagerLoads);
+
+        if ($this->hasUnkeyableValue) {
+            return $this->markUnkeyable();
         }
 
         return '-with:' . $this->encodeSegment($with);
+    }
+
+    /**
+     * @param array<string, Closure> $eagerLoads
+     * @return array<string, mixed>
+     */
+    protected function describeEagerLoads(Model $rootModel, array $eagerLoads): array
+    {
+        $described = [];
+
+        foreach ($eagerLoads as $relationPath => $constraint) {
+            $relation = $this->resolveRelation($rootModel, $relationPath);
+
+            if ($relation === null) {
+                $this->markUnkeyable();
+
+                return [];
+            }
+
+            $described[$relationPath] = $this->describeRelationConstraint($relation, $constraint);
+
+            if ($this->hasUnkeyableValue) {
+                return [];
+            }
+        }
+
+        return $described;
+    }
+
+    protected function resolveRelation(Model $rootModel, string $relationPath): ?Relation
+    {
+        $current = $rootModel;
+        $relation = null;
+
+        foreach (explode('.', $relationPath) as $segment) {
+            if ($segment === '') {
+                return null;
+            }
+
+            try {
+                $resolved = Relation::noConstraints(
+                    static fn () => $current->newInstance()->{$segment}()
+                );
+            } catch (Throwable) {
+                return null;
+            }
+
+            if (! $resolved instanceof Relation || $resolved instanceof MorphTo) {
+                return null;
+            }
+
+            $relation = $resolved;
+            $current = $resolved->getRelated();
+        }
+
+        return $relation;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function describeRelationConstraint(Relation $relation, Closure $constraint): array
+    {
+        try {
+            $constraint($relation);
+
+            $query = (clone $relation->getQuery())->applyScopes();
+            $baseQuery = clone $query->getQuery();
+
+            if (! empty($baseQuery->beforeQueryCallbacks)) {
+                $baseQuery->applyBeforeQueryCallbacks();
+            }
+
+            $described = [
+                'sql' => $baseQuery->toSql(),
+                'bindings' => $this->normalizeValue($baseQuery->getBindings()),
+            ];
+
+            $nestedEagerLoads = $query->getEagerLoads();
+
+            if ($nestedEagerLoads !== []) {
+                $described['with'] = $this->describeEagerLoads($query->getModel(), $nestedEagerLoads);
+            }
+
+            return $described;
+        } catch (Throwable) {
+            $this->markUnkeyable();
+
+            return [];
+        }
     }
 
     protected function getOrderByClauses(): string
@@ -408,7 +504,7 @@ class CacheKey
         }
 
         if ($value instanceof Closure) {
-            return $this->describeClosure($value);
+            return $this->markUnkeyable();
         }
 
         if ($value instanceof QueryBuilder || $value instanceof EloquentBuilder) {
@@ -480,57 +576,6 @@ class CacheKey
         }
 
         return false;
-    }
-
-    protected function describeClosure(Closure $closure): array
-    {
-        $reflection = new ReflectionFunction($closure);
-        $boundThis = $reflection->getClosureThis();
-
-        return [
-            'file' => $reflection->getFileName(),
-            'start' => $reflection->getStartLine(),
-            'end' => $reflection->getEndLine(),
-            'uses' => $this->normalizeValue($reflection->getStaticVariables()),
-            'this' => $boundThis !== null ? $this->describeBoundObject($boundThis) : null,
-        ];
-    }
-
-    protected function describeBoundObject(object $object): array
-    {
-        $state = [];
-
-        foreach (get_mangled_object_vars($object) as $name => $value) {
-            if (is_scalar($value) || $value === null) {
-                $state[$name] = $value;
-            } elseif ($value instanceof DateTimeInterface) {
-                $state[$name] = $value->format('Y-m-d H:i:s.u e');
-            } elseif ($value instanceof BackedEnum) {
-                $state[$name] = $value::class . ':' . $value->value;
-            } elseif ($value instanceof UnitEnum) {
-                $state[$name] = $value::class . ':' . $value->name;
-            } elseif (is_array($value)) {
-                try {
-                    if (! $this->holdsResource($value, new SplObjectStorage())) {
-                        $state[$name] = sha1(serialize($value));
-                    }
-                } catch (Throwable) {
-                }
-            } elseif (is_object($value)) {
-                try {
-                    if (! $this->holdsResource($value, new SplObjectStorage())) {
-                        $state[$name] = $value::class . ':' . sha1(serialize($value));
-                    }
-                } catch (Throwable) {
-                    $state[$name] = $value::class . '#' . spl_object_id($value);
-                }
-            }
-        }
-
-        return [
-            'class' => $object::class,
-            'state' => $state,
-        ];
     }
 
     /**
