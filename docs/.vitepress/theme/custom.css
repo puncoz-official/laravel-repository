@@ -93,6 +93,22 @@
   z-index: 1;
 }
 
+@media (max-width: 959px) {
+  .VPHomeHero.has-image .image {
+    margin: 28px 0 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .VPHomeHero.has-image .image-container {
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    transform: none;
+  }
+}
+
 @media (min-width: 960px) {
   .VPHomeHero.has-image .main {
     max-width: 500px;
@@ -159,7 +175,7 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--vp-c-text-3);
+  color: var(--vp-c-text-2);
 }
 
 .VPSidebarItem.level-1 .link {

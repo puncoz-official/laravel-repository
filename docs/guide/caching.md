@@ -86,7 +86,7 @@ See the [Configuration Reference](/reference/configuration#cache) for details on
 `CacheableInterface` exposes four helper methods:
 
 ```php
-// Bypass cache for the next single read call (resets automatically afterward)
+// Bypass cache for the next read call
 $freshPosts = $repository->skipCache()->all();
 
 // Manually flush all cached queries for this repository's model and table
@@ -101,6 +101,8 @@ $key = $repository->getCacheKey('all', [['id', 'title']]);
 // Disable caching globally at runtime
 config()->set('repository.cache.enabled', false);
 ```
+
+Note that `$repository->skipCache()` persists on the repository instance until the next read or write call executes and resets it (or until you call `$repository->skipCache(false)`).
 
 ## How Cache Keys Work
 

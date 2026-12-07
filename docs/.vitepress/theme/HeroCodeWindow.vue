@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 
 interface CodeTab {
   id: string
@@ -34,15 +34,15 @@ const tabs: CodeTab[] = [
       `}`,
     ],
     command: "$posts = $repository->with('comments')->paginate(15);",
-    badge: 'CACHE HIT',
+    badge: 'CACHEABLE',
     badgeClass: 'bg-emerald-400 text-zinc-950',
     outputLines: [
-      '✓ key: laravel-repository:posts:paginate:p1 (TTL 60m)',
-      '✓ auto-invalidated on Post & Comment writes (afterCommit)',
+      '✓ Keyed by query state, pagination page, and transformer',
+      '✓ Auto-invalidated on Post & Comment writes (afterCommit)',
     ],
-    summaryLabel: 'Queries:',
-    summaryValue: '0 DB hits (served from cache)',
-    summaryMeta: 'Duration: 0.4ms',
+    summaryLabel: 'Store:',
+    summaryValue: 'Tag or version-token fallback',
+    summaryMeta: 'TTL: 60 min',
   },
   {
     id: 'filter',
@@ -66,10 +66,10 @@ const tabs: CodeTab[] = [
     badgeClass: 'bg-violet-400 text-zinc-950',
     outputLines: [
       '✓ search → searchFilter() · status → statusFilter()',
-      '✓ preHook → filterMethods → postHook',
+      '✓ Lifecycle: preHook → filterMethods → postHook',
     ],
     summaryLabel: 'Criteria:',
-    summaryValue: '2 filters applied cleanly',
+    summaryValue: 'Composable FilterCriteria stack',
     summaryMeta: 'Eloquent Builder',
   },
   {
@@ -85,8 +85,12 @@ const tabs: CodeTab[] = [
       `        <span class="text-pink-400">return</span> [`,
       `            <span class="text-cyan-200">'id'</span> <span class="text-purple-400">=&gt;</span> <span class="text-slate-200">$post</span><span class="text-purple-400">-&gt;</span>id,`,
       `            <span class="text-cyan-200">'title'</span> <span class="text-purple-400">=&gt;</span> <span class="text-slate-200">$post</span><span class="text-purple-400">-&gt;</span>title,`,
-      `            <span class="text-cyan-200">'status'</span> <span class="text-purple-400">=&gt;</span> <span class="text-slate-200">$post</span><span class="text-purple-400">-&gt;</span>status,`,
       `        ];`,
+      `    }`,
+      ``,
+      `    <span class="text-pink-400">public function</span> <span class="text-emerald-300">includeComments</span>(<span class="text-sky-300">Post</span> <span class="text-slate-200">$post</span>)`,
+      `    {`,
+      `        <span class="text-pink-400">return</span> <span class="text-slate-200">$this</span><span class="text-purple-400">-&gt;</span><span class="text-emerald-300">collection</span>(<span class="text-slate-200">$post</span><span class="text-purple-400">-&gt;</span>comments, <span class="text-pink-400">new</span> <span class="text-sky-300">CommentTransformer</span>());`,
       `    }`,
       `}`,
     ],
@@ -121,25 +125,52 @@ const tabs: CodeTab[] = [
       `}`,
     ],
     command: 'php artisan make:repository Post',
-    badge: 'CREATED',
+    badge: 'SCAFFOLD',
     badgeClass: 'bg-emerald-400 text-zinc-950',
     outputLines: [
       '✓ app/Repositories/PostEloquentRepository.php',
       '✓ app/Repositories/PostRepository.php',
     ],
-    summaryLabel: 'Bindings:',
-    summaryValue: 'Auto-bound via config/bindings/repositories.php',
+    summaryLabel: 'Next step:',
+    summaryValue: 'Register binding manually in config/bindings/repositories.php',
     summaryMeta: 'Laravel 9–13',
   },
 ]
 
-const activeId = ref<string>(tabs[0].id)
-const activeTab = computed(() => tabs.find((t) => t.id === activeId.value) ?? tabs[0])
+const activeIndex = ref<number>(0)
+const tabRefs = ref<HTMLButtonElement[]>([])
+const activeTab = computed(() => tabs[activeIndex.value] ?? tabs[0])
+
+function selectTab(index: number, focus = false): void {
+  activeIndex.value = (index + tabs.length) % tabs.length
+
+  if (focus) {
+    nextTick(() => {
+      tabRefs.value[activeIndex.value]?.focus()
+    })
+  }
+}
+
+function onTabKeydown(event: KeyboardEvent): void {
+  if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    selectTab(activeIndex.value + 1, true)
+  } else if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    selectTab(activeIndex.value - 1, true)
+  } else if (event.key === 'Home') {
+    event.preventDefault()
+    selectTab(0, true)
+  } else if (event.key === 'End') {
+    event.preventDefault()
+    selectTab(tabs.length - 1, true)
+  }
+}
 </script>
 
 <template>
   <div
-    class="w-full max-w-[580px] overflow-hidden rounded-2xl border border-white/10 bg-[#16161b] text-left font-mono shadow-2xl ring-1 ring-violet-500/15"
+    class="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-white/10 bg-[#16161b] text-left font-mono shadow-2xl ring-1 ring-violet-500/15 lg:max-w-[580px]"
   >
     <div
       class="flex gap-1 overflow-x-auto border-b border-white/10 bg-white/[0.02] px-3"
@@ -147,32 +178,43 @@ const activeTab = computed(() => tabs.find((t) => t.id === activeId.value) ?? ta
       aria-label="Code examples"
     >
       <button
-        v-for="tab in tabs"
+        v-for="(tab, index) in tabs"
+        :id="`hero-tab-${tab.id}`"
         :key="tab.id"
+        ref="tabRefs"
         type="button"
         role="tab"
-        :aria-selected="tab.id === activeTab.id"
+        :aria-selected="index === activeIndex"
+        :aria-controls="`hero-panel-${tab.id}`"
+        :tabindex="index === activeIndex ? 0 : -1"
         :class="[
-          'relative cursor-pointer whitespace-nowrap border-0 bg-transparent px-3 py-3 font-mono text-xs transition-colors',
-          tab.id === activeTab.id
+          'relative cursor-pointer whitespace-nowrap border-0 bg-transparent px-3 py-3 font-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400',
+          index === activeIndex
             ? 'font-medium text-white after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-t after:bg-violet-400'
             : 'text-zinc-400 hover:text-zinc-200',
         ]"
-        @click="activeId = tab.id"
+        @click="selectTab(index)"
+        @keydown="onTabKeydown"
       >
         {{ tab.filename }}
       </button>
     </div>
 
-    <div class="p-5">
-      <pre class="m-0 overflow-x-auto bg-transparent p-0 text-[13px] leading-relaxed text-zinc-200"><code><span
+    <div
+      :id="`hero-panel-${activeTab.id}`"
+      role="tabpanel"
+      :aria-labelledby="`hero-tab-${activeTab.id}`"
+      tabindex="0"
+      class="p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400 sm:p-5"
+    >
+      <pre class="m-0 overflow-x-auto bg-transparent p-0 text-[12px] leading-relaxed text-zinc-200 sm:text-[13px]"><code><span
         v-for="(line, idx) in activeTab.lines"
         :key="`${activeTab.id}-${idx}`"
         class="block"
         v-html="line || ' '"
       /></code></pre>
 
-      <div class="mt-4 rounded-xl border border-white/[0.07] bg-[#0e0e12] px-4 py-3 text-xs leading-relaxed text-zinc-400">
+      <div class="mt-4 rounded-xl border border-white/[0.07] bg-[#0e0e12] px-3.5 py-3 text-xs leading-relaxed text-zinc-400 sm:px-4">
         <div class="flex gap-2 overflow-x-auto whitespace-nowrap pb-1.5 text-zinc-300">
           <span class="select-none text-zinc-500">$</span>
           <span>{{ activeTab.command }}</span>
@@ -187,13 +229,13 @@ const activeTab = computed(() => tabs.find((t) => t.id === activeId.value) ?? ta
           >
             {{ activeTab.badge }}
           </span>
-          <span class="font-medium text-zinc-100">{{ activeTab.filename }}</span>
+          <span class="truncate font-medium text-zinc-100">{{ activeTab.filename }}</span>
         </div>
 
         <div
           v-for="(out, i) in activeTab.outputLines"
           :key="i"
-          class="pl-0.5 text-emerald-300"
+          class="break-words pl-0.5 text-emerald-300"
         >
           {{ out }}
         </div>

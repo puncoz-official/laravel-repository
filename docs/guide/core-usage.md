@@ -223,6 +223,10 @@ $count = $builder->count();
 
 Signature: `getBuilder(): Illuminate\Contracts\Database\Eloquent\Builder`
 
+::: warning State Reset
+Unlike read and write methods, `getBuilder()` does **not** reset the underlying model builder or `scopeQuery()` after returning. If you reuse the repository instance afterward, keep in mind that any applied filters, scopes, `orderBy`, or `with` calls remain on the builder until the next repository read/write resets it.
+:::
+
 ## Query State Lifecycle
 
 Understanding what resets after each repository call helps avoid surprises when reusing a repository instance:
