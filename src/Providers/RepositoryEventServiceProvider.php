@@ -49,7 +49,12 @@ class RepositoryEventServiceProvider extends ServiceProvider
             $model = $payload[0] ?? null;
 
             if ($model instanceof Model) {
-                $cache->flushForModel($model::class, $model->getTable(), onlyIfTracked: true);
+                $cache->flushAfterCommit(
+                    $model::class,
+                    $model->getTable(),
+                    onlyIfTracked: true,
+                    connection: $model->getConnection()
+                );
             }
         });
     }

@@ -480,12 +480,51 @@ class CacheKey
     protected function describeClosure(Closure $closure): array
     {
         $reflection = new ReflectionFunction($closure);
+        $boundThis = $reflection->getClosureThis();
 
         return [
             'file' => $reflection->getFileName(),
             'start' => $reflection->getStartLine(),
             'end' => $reflection->getEndLine(),
             'uses' => $this->normalizeValue($reflection->getStaticVariables()),
+            'this' => $boundThis !== null ? $this->describeBoundObject($boundThis) : null,
+        ];
+    }
+
+    protected function describeBoundObject(object $object): array
+    {
+        $state = [];
+
+        foreach (get_mangled_object_vars($object) as $name => $value) {
+            if (is_scalar($value) || $value === null) {
+                $state[$name] = $value;
+            } elseif ($value instanceof DateTimeInterface) {
+                $state[$name] = $value->format('Y-m-d H:i:s.u e');
+            } elseif ($value instanceof BackedEnum) {
+                $state[$name] = $value::class . ':' . $value->value;
+            } elseif ($value instanceof UnitEnum) {
+                $state[$name] = $value::class . ':' . $value->name;
+            } elseif (is_array($value)) {
+                try {
+                    if (! $this->holdsResource($value, new SplObjectStorage())) {
+                        $state[$name] = sha1(serialize($value));
+                    }
+                } catch (Throwable) {
+                }
+            } elseif (is_object($value)) {
+                try {
+                    if (! $this->holdsResource($value, new SplObjectStorage())) {
+                        $state[$name] = $value::class . ':' . sha1(serialize($value));
+                    }
+                } catch (Throwable) {
+                    $state[$name] = $value::class . '#' . spl_object_id($value);
+                }
+            }
+        }
+
+        return [
+            'class' => $object::class,
+            'state' => $state,
         ];
     }
 

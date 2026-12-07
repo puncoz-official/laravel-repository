@@ -7,6 +7,7 @@ use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use JoBins\LaravelRepository\Cache\RepositoryCache;
 use JoBins\LaravelRepository\Contracts\CacheableInterface;
 use JoBins\LaravelRepository\LaravelRepository;
 use JoBins\LaravelRepository\Tests\Fixtures\Filters\PostListFilter;
@@ -18,6 +19,7 @@ use JoBins\LaravelRepository\Tests\Fixtures\Repositories\CacheablePostRepository
 use JoBins\LaravelRepository\Tests\Fixtures\Repositories\PostRepository;
 use JoBins\LaravelRepository\Tests\Fixtures\Transformers\PostTransformer;
 use JoBins\LaravelRepository\Traits\CacheableRepository;
+use League\Fractal\TransformerAbstract;
 
 beforeEach(function () {
     $this->createBlogSchema();
@@ -40,6 +42,7 @@ beforeEach(function () {
 
 afterEach(function () {
     Paginator::currentPageResolver(fn () => 1);
+    Paginator::currentPathResolver(fn () => '/');
     Carbon::setTestNow();
 
     if ($this->fileCachePath !== null) {
@@ -543,4 +546,146 @@ it('auto-invalidates eager-loaded and joined queries when a related model change
     expect($plainStillCached)->toBe(0)
         ->and($eagerInvalidated)->toBeGreaterThan(0)
         ->and($freshWithComments->comments->pluck('body')->all())->toBe(['first-comment', 'second-comment']);
+});
+
+it('bypasses cache inside a DB transaction and keeps cache clean on rollback', function () {
+    $this->repository->all();
+
+    DB::beginTransaction();
+
+    try {
+        $this->repository->create(['title' => 'uncommitted', 'status' => 'draft', 'views' => 1]);
+
+        [$insideTx, $txReadQueries] = countQueries(fn () => $this->repository->all());
+        expect($txReadQueries)->toBeGreaterThan(0)
+            ->and($insideTx->pluck('title')->all())->toContain('uncommitted');
+    } finally {
+        DB::rollBack();
+    }
+
+    [$afterRollback, $afterRollbackQueries] = countQueries(fn () => $this->repository->all());
+    expect($afterRollbackQueries)->toBe(0)
+        ->and($afterRollback->pluck('title')->all())->not->toContain('uncommitted');
+});
+
+it('defers cache invalidation until DB transaction commit for repository writes and model events', function () {
+    $this->repository->all();
+
+    DB::transaction(function () {
+        $this->repository->create(['title' => 'committed-via-repo', 'status' => 'published', 'views' => 50]);
+    });
+
+    [$afterRepoCommit, $afterRepoCommitQueries] = countQueries(fn () => $this->repository->all());
+    expect($afterRepoCommitQueries)->toBeGreaterThan(0)
+        ->and($afterRepoCommit->pluck('title')->all())->toContain('committed-via-repo');
+
+    DB::transaction(function () {
+        Post::create(['title' => 'committed-via-model', 'status' => 'published', 'views' => 60]);
+    });
+
+    [$afterModelCommit, $afterModelCommitQueries] = countQueries(fn () => $this->repository->all());
+    expect($afterModelCommitQueries)->toBeGreaterThan(0)
+        ->and($afterModelCommit->pluck('title')->all())->toContain('committed-via-model');
+});
+
+it('uses unique random version tokens and atomic add on non-taggable stores', function () {
+    configureFileCacheStore($this);
+
+    $cache = new RepositoryCache();
+
+    $initialToken = $cache->currentVersion(Post::class);
+    $cache->flushForModel(Post::class, 'posts');
+    $secondToken = $cache->currentVersion(Post::class);
+    $cache->flushForModel(Post::class, 'posts');
+    $thirdToken = $cache->currentVersion(Post::class);
+
+    expect($initialToken)->toBeString()
+        ->and($secondToken)->not->toBe($initialToken)
+        ->and($thirdToken)->not->toBe($secondToken)
+        ->and($thirdToken)->not->toBe($initialToken);
+
+    $versionKey = $cache->versionKeyForModel(Comment::class);
+    $cache->store()->forever($versionKey, 'pre-bumped-token');
+    expect($cache->currentVersion(Comment::class))->toBe('pre-bumped-token');
+});
+
+it('differentiates cache keys for closures capturing $this state, paginate paths, and stateful transformers', function () {
+    Comment::create(['post_id' => $this->first->id, 'body' => 'alpha']);
+    Comment::create(['post_id' => $this->first->id, 'body' => 'beta']);
+
+    $makeConstraintHolder = fn (string $target) => new class ($target) {
+        public function __construct(public string $target)
+        {
+        }
+
+        public function constraint(): Closure
+        {
+            return fn ($query) => $query->where('body', $this->target);
+        }
+    };
+
+    $holderA = $makeConstraintHolder('alpha');
+    $holderB = $makeConstraintHolder('beta');
+
+    $alphaResult = $this->repository->with(['comments' => $holderA->constraint()])->find($this->first->id);
+    $betaResult = $this->repository->with(['comments' => $holderB->constraint()])->find($this->first->id);
+
+    expect($alphaResult->comments->pluck('body')->all())->toBe(['alpha'])
+        ->and($betaResult->comments->pluck('body')->all())->toBe(['beta']);
+
+    Paginator::currentPathResolver(fn () => '/posts');
+    $postsPage = $this->repository->paginate(2);
+
+    Paginator::currentPathResolver(fn () => '/admin/posts');
+    $adminPage = $this->repository->paginate(2);
+
+    expect($postsPage->path())->toBe('/posts')
+        ->and($adminPage->path())->toBe('/admin/posts');
+
+    $makeStatefulTransformer = fn (string $prefix) => new class ($prefix) extends TransformerAbstract {
+        public function __construct(private string $prefix)
+        {
+        }
+
+        public function transform(Post $post): array
+        {
+            return ['title' => $this->prefix . $post->title];
+        }
+    };
+
+    $prefixedA = $this->repository->setTransformer($makeStatefulTransformer('A:'))->find($this->first->id);
+    $prefixedB = $this->repository->setTransformer($makeStatefulTransformer('B:'))->find($this->first->id);
+
+    expect($prefixedA)->toBe(['title' => 'A:first'])
+        ->and($prefixedB)->toBe(['title' => 'B:first']);
+});
+
+it('respects onlyIfTracked on taggable stores and skips flushing on writes when caching is globally disabled', function () {
+    $cache = new RepositoryCache();
+
+    expect($cache->flushForModel(Comment::class, 'comments', onlyIfTracked: true))->toBeFalse();
+
+    $commentRepo = $this->app->make(CacheableCommentRepository::class);
+    $commentRepo->all();
+
+    expect($cache->flushForModel(Comment::class, 'comments', onlyIfTracked: true))->toBeTrue();
+
+    $this->repository->all();
+    config()->set('repository.cache.enabled', false);
+
+    $this->repository->create(['title' => 'created-while-disabled', 'status' => 'draft', 'views' => 1]);
+
+    config()->set('repository.cache.enabled', true);
+    [$stillCached, $queries] = countQueries(fn () => $this->repository->all());
+    expect($queries)->toBe(0)
+        ->and($stillCached->pluck('title')->all())->not->toContain('created-while-disabled');
+});
+
+it('resets repository scope and skipCache state when applyScope throws an exception', function () {
+    expect(fn () => $this->repository->scopeQuery(function () {
+        throw new RuntimeException('boom');
+    })->all())->toThrow(RuntimeException::class, 'boom');
+
+    $posts = $this->repository->all();
+    expect($posts)->toHaveCount(3);
 });

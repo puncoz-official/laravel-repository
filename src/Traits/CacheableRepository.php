@@ -3,6 +3,7 @@
 namespace JoBins\LaravelRepository\Traits;
 
 use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\Pagination\Paginator;
@@ -195,7 +196,7 @@ trait CacheableRepository
     public function create(array $data): Model|array
     {
         $result = parent::create($data);
-        $this->flushCache();
+        $this->flushCacheOnWrite();
 
         return $result;
     }
@@ -203,7 +204,7 @@ trait CacheableRepository
     public function update(array $data, int|string $modelId): Model|array
     {
         $result = parent::update($data, $modelId);
-        $this->flushCache();
+        $this->flushCacheOnWrite();
 
         return $result;
     }
@@ -211,7 +212,7 @@ trait CacheableRepository
     public function updateOrCreate(array $queries, array $values = []): Model|array
     {
         $result = parent::updateOrCreate($queries, $values);
-        $this->flushCache();
+        $this->flushCacheOnWrite();
 
         return $result;
     }
@@ -219,33 +220,33 @@ trait CacheableRepository
     public function delete(int|string $modelId): void
     {
         parent::delete($modelId);
-        $this->flushCache();
+        $this->flushCacheOnWrite();
     }
 
     public function deleteWhere(array $where): void
     {
         parent::deleteWhere($where);
-        $this->flushCache();
+        $this->flushCacheOnWrite();
     }
 
     public function deleteWhereIn(string $column, array $values): void
     {
         parent::deleteWhereIn($column, $values);
-        $this->flushCache();
+        $this->flushCacheOnWrite();
     }
 
     public function deleteWhereNotIn(string $column, array $values): void
     {
         parent::deleteWhereNotIn($column, $values);
-        $this->flushCache();
+        $this->flushCacheOnWrite();
     }
 
     protected function rememberRead(string $method, array $args, Closure $query): mixed
     {
-        $this->applyFilters();
-        $this->applyScope();
-
         try {
+            $this->applyFilters();
+            $this->applyScope();
+
             $cacheKeyBuilder = $this->makeCacheKeyBuilder();
             $key = $this->getCacheKey($method, $args);
             $minutes = $this->getCacheMinutes();
@@ -266,9 +267,24 @@ trait CacheableRepository
         }
     }
 
+    protected function flushCacheOnWrite(): void
+    {
+        $cache = $this->repositoryCache();
+
+        if (! $cache->isEnabled()) {
+            return;
+        }
+
+        $modelClass = $this->model();
+        $table = $this->resolveModelTable($modelClass);
+        $connection = $this->resolveModelConnection($modelClass);
+
+        $cache->flushAfterCommit($modelClass, $table, false, $connection);
+    }
+
     protected function shouldCache(string $method): bool
     {
-        if ($this->skipCache || ! $this->repositoryCache()->isEnabled()) {
+        if ($this->skipCache || ! $this->repositoryCache()->isEnabled() || $this->inTransaction()) {
             return false;
         }
 
@@ -285,6 +301,13 @@ trait CacheableRepository
         }
 
         return true;
+    }
+
+    protected function inTransaction(): bool
+    {
+        $connection = $this->resolveModelConnection($this->model());
+
+        return $connection !== null && $connection->transactionLevel() > 0;
     }
 
     protected function makeCacheKeyBuilder(): CacheKey
@@ -308,9 +331,10 @@ trait CacheableRepository
             'method' => $method,
             'args' => $args,
             'page' => $method === 'paginate' ? Paginator::resolveCurrentPage() : null,
+            'path' => $method === 'paginate' ? Paginator::resolveCurrentPath() : null,
             'transformer' => [
                 'skip' => $this->skipTransformer,
-                'transformer' => $this->transformer !== null ? $this->transformer::class : null,
+                'transformer' => $this->describeTransformer(),
                 'includes' => $this->includes,
             ],
         ];
@@ -319,6 +343,25 @@ trait CacheableRepository
             return '-meta:' . sha1(serialize($payload));
         } catch (Throwable) {
             throw new UnkeyableValueException('Unable to serialize cache key arguments.');
+        }
+    }
+
+    protected function describeTransformer(): ?array
+    {
+        if ($this->transformer === null) {
+            return null;
+        }
+
+        try {
+            return [
+                'class' => $this->transformer::class,
+                'state' => sha1(serialize($this->transformer)),
+            ];
+        } catch (Throwable) {
+            return [
+                'class' => $this->transformer::class,
+                'state' => spl_object_id($this->transformer),
+            ];
         }
     }
 
@@ -350,6 +393,15 @@ trait CacheableRepository
         }
 
         return (new $modelClass())->getTable();
+    }
+
+    protected function resolveModelConnection(string $modelClass): ?Connection
+    {
+        if (! is_subclass_of($modelClass, Model::class)) {
+            return null;
+        }
+
+        return (new $modelClass())->getConnection();
     }
 
     protected function readCacheProperty(string $property): mixed
