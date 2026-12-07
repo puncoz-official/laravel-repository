@@ -2,6 +2,18 @@
 
 All notable changes to `laravel-repository` will be documented in this file.
 
+## v1.2.1 - 2026-12-07
+
+### What's Changed
+
+* feat: add opt-in repository caching via CacheableInterface and Cachea… by @tmgbedu in https://github.com/puncoz-official/laravel-repository/pull/9
+
+### New Contributors
+
+* @tmgbedu made their first contribution in https://github.com/puncoz-official/laravel-repository/pull/9
+
+**Full Changelog**: https://github.com/puncoz-official/laravel-repository/compare/v1.2.0...v1.2.1
+
 ## v1.2.0 - 2026-10-30
 
 ### What's Changed
