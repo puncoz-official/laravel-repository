@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 
 interface CodeTab {
   id: string
+  label: string
   filename: string
   lines: string[]
   command: string
@@ -17,6 +18,7 @@ interface CodeTab {
 const tabs: CodeTab[] = [
   {
     id: 'repository',
+    label: 'PostRepository',
     filename: 'PostRepository.php',
     lines: [
       `<span class="text-pink-400">class</span> <span class="text-sky-300">PostEloquentRepository</span> <span class="text-pink-400">extends</span> <span class="text-sky-300">LaravelRepository</span>`,
@@ -46,6 +48,7 @@ const tabs: CodeTab[] = [
   },
   {
     id: 'filter',
+    label: 'PostListFilter',
     filename: 'PostListFilter.php',
     lines: [
       `<span class="text-pink-400">class</span> <span class="text-sky-300">PostListFilter</span> <span class="text-pink-400">extends</span> <span class="text-sky-300">Filterable</span>`,
@@ -74,6 +77,7 @@ const tabs: CodeTab[] = [
   },
   {
     id: 'transformer',
+    label: 'PostTransformer',
     filename: 'PostTransformer.php',
     lines: [
       `<span class="text-pink-400">class</span> <span class="text-sky-300">PostTransformer</span> <span class="text-pink-400">extends</span> <span class="text-sky-300">TransformerAbstract</span>`,
@@ -107,6 +111,7 @@ const tabs: CodeTab[] = [
   },
   {
     id: 'controller',
+    label: 'PostController',
     filename: 'PostController.php',
     lines: [
       `<span class="text-pink-400">class</span> <span class="text-sky-300">PostController</span> <span class="text-pink-400">extends</span> <span class="text-sky-300">Controller</span>`,
@@ -144,11 +149,14 @@ const activeTab = computed(() => tabs[activeIndex.value] ?? tabs[0])
 function selectTab(index: number, focus = false): void {
   activeIndex.value = (index + tabs.length) % tabs.length
 
-  if (focus) {
-    nextTick(() => {
-      tabRefs.value[activeIndex.value]?.focus()
-    })
-  }
+  nextTick(() => {
+    const el = tabRefs.value[activeIndex.value]
+    el?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+
+    if (focus) {
+      el?.focus()
+    }
+  })
 }
 
 function onTabKeydown(event: KeyboardEvent): void {
@@ -172,32 +180,38 @@ function onTabKeydown(event: KeyboardEvent): void {
   <div
     class="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-white/10 bg-[#16161b] text-left font-mono shadow-2xl ring-1 ring-violet-500/15 lg:max-w-[580px]"
   >
-    <div
-      class="flex gap-1 overflow-x-auto border-b border-white/10 bg-white/[0.02] px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      role="tablist"
-      aria-label="Code examples"
-    >
-      <button
-        v-for="(tab, index) in tabs"
-        :id="`hero-tab-${tab.id}`"
-        :key="tab.id"
-        ref="tabRefs"
-        type="button"
-        role="tab"
-        :aria-selected="index === activeIndex"
-        :aria-controls="`hero-panel-${tab.id}`"
-        :tabindex="index === activeIndex ? 0 : -1"
-        :class="[
-          'relative cursor-pointer whitespace-nowrap border-0 bg-transparent px-3! py-3! font-mono text-xs! leading-none! transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400',
-          index === activeIndex
-            ? 'font-medium! text-white! after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-t after:bg-violet-400'
-            : 'text-zinc-400! hover:text-zinc-200!',
-        ]"
-        @click="selectTab(index)"
-        @keydown="onTabKeydown"
+    <div class="relative border-b border-white/10 bg-white/[0.02]">
+      <div
+        class="flex gap-0.5 overflow-x-auto px-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        role="tablist"
+        aria-label="Code examples"
       >
-        {{ tab.filename }}
-      </button>
+        <button
+          v-for="(tab, index) in tabs"
+          :id="`hero-tab-${tab.id}`"
+          :key="tab.id"
+          ref="tabRefs"
+          type="button"
+          role="tab"
+          :aria-selected="index === activeIndex"
+          :aria-controls="`hero-panel-${tab.id}`"
+          :tabindex="index === activeIndex ? 0 : -1"
+          :class="[
+            'relative cursor-pointer whitespace-nowrap border-0 bg-transparent px-2.5! py-3! font-mono text-xs! leading-none! transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400',
+            index === activeIndex
+              ? 'font-medium! text-white! after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-t after:bg-violet-400'
+              : 'text-zinc-400! hover:text-zinc-200!',
+          ]"
+          @click="selectTab(index)"
+          @keydown="onTabKeydown"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+      <div
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#16161b] to-transparent sm:hidden"
+      />
     </div>
 
     <div

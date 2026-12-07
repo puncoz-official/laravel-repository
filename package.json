@@ -6,6 +6,8 @@
     "docs:preview": "vitepress preview docs"
   },
   "devDependencies": {
+    "@fontsource/instrument-sans": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "tailwindcss": "^4.3.5",
     "vitepress": "^1.6.3"

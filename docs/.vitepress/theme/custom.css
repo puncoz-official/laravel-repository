@@ -162,12 +162,13 @@
 
 .VPHero .tagline {
   max-width: 34rem;
-  margin-top: 1.4rem;
-  line-height: 1.75;
+  margin-top: 0.75rem;
+  line-height: 1.65;
 }
 
 .VPHero .actions {
-  margin-top: 2rem;
+  margin-top: 0;
+  padding-top: 24px;
 }
 
 .VPFeatures {
@@ -231,6 +232,13 @@
 .vp-doc h2,
 .vp-doc h3 {
   letter-spacing: -0.02em;
+}
+
+code,
+pre,
+.font-mono {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
 }
 
 .vp-doc div[class*='language-'] {
