@@ -173,7 +173,7 @@ function onTabKeydown(event: KeyboardEvent): void {
     class="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-white/10 bg-[#16161b] text-left font-mono shadow-2xl ring-1 ring-violet-500/15 lg:max-w-[580px]"
   >
     <div
-      class="flex gap-1 overflow-x-auto border-b border-white/10 bg-white/[0.02] px-3"
+      class="flex gap-1 overflow-x-auto border-b border-white/10 bg-white/[0.02] px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       role="tablist"
       aria-label="Code examples"
     >
@@ -207,7 +207,7 @@ function onTabKeydown(event: KeyboardEvent): void {
       tabindex="0"
       class="p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400 sm:p-5"
     >
-      <pre class="m-0 overflow-x-auto bg-transparent p-0 text-[12px] leading-relaxed text-zinc-200 sm:text-[13px]"><code><span
+      <pre class="m-0 overflow-x-auto bg-transparent p-0 pb-1 text-[12px] leading-relaxed text-zinc-200 [color-scheme:dark] [scrollbar-color:rgba(255,255,255,0.18)_transparent] [scrollbar-width:thin] sm:text-[13px]"><code><span
         v-for="(line, idx) in activeTab.lines"
         :key="`${activeTab.id}-${idx}`"
         class="block"
@@ -215,7 +215,7 @@ function onTabKeydown(event: KeyboardEvent): void {
       /></code></pre>
 
       <div class="mt-4 rounded-xl border border-white/[0.07] bg-[#0e0e12] px-3.5 py-3 text-xs leading-relaxed text-zinc-400 sm:px-4">
-        <div class="flex gap-2 overflow-x-auto whitespace-nowrap pb-1.5 text-zinc-300">
+        <div class="flex gap-2 overflow-x-auto whitespace-nowrap pb-1.5 text-zinc-300 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <span class="select-none text-zinc-500">$</span>
           <span>{{ activeTab.command }}</span>
         </div>
