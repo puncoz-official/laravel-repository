@@ -15,6 +15,13 @@ class Comment extends Model
         return $this->belongsTo(Post::class);
     }
 
+    public function postWithAmbientDefault(): BelongsTo
+    {
+        return $this->belongsTo(Post::class, 'post_id')->withDefault([
+            'title' => config('test.who'),
+        ]);
+    }
+
     public function commentable(): MorphTo
     {
         return $this->morphTo();

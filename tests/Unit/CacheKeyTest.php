@@ -270,4 +270,16 @@ it('captures non-SQL relation state such as withDefault and BelongsToMany pivot 
         ->and($pivotRole)->not->toBe($pivotPlain)
         ->and($pivotAlias)->not->toBe($pivotPlain)
         ->and($pivotTimestamps)->not->toBe($pivotPlain);
+
+    config()->set('test.who', 'alice');
+    $modelDefaultAlice = $makeCommentKey(Comment::query()->with('postWithAmbientDefault'));
+
+    config()->set('test.who', 'bob');
+    $modelDefaultBob = $makeCommentKey(Comment::query()->with('postWithAmbientDefault'));
+
+    config()->set('test.who', 'alice');
+    $modelDefaultAliceAgain = $makeCommentKey(Comment::query()->with('postWithAmbientDefault'));
+
+    expect($modelDefaultAlice)->not->toBe($modelDefaultBob)
+        ->and($modelDefaultAliceAgain)->toBe($modelDefaultAlice);
 });

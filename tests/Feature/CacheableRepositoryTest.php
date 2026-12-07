@@ -1131,4 +1131,24 @@ it('does not leak withDefault relation state across callers when reading ambient
         ->and($bobFnQueries)->toBeGreaterThan(0)
         ->and($aliceFn->post->title)->toBe('alice-fn')
         ->and($bobFn->post->title)->toBe('bob-fn');
+
+    config()->set('test.who', 'alice-model-default');
+    [$aliceModelDefault1, $aliceModelDefaultQueries1] = countQueries(
+        fn () => $commentRepo->with('postWithAmbientDefault')->findByField('body', 'orphan')
+    );
+    [$aliceModelDefault2, $aliceModelDefaultQueries2] = countQueries(
+        fn () => $commentRepo->with('postWithAmbientDefault')->findByField('body', 'orphan')
+    );
+
+    config()->set('test.who', 'bob-model-default');
+    [$bobModelDefault, $bobModelDefaultQueries] = countQueries(
+        fn () => $commentRepo->with('postWithAmbientDefault')->findByField('body', 'orphan')
+    );
+
+    expect($aliceModelDefaultQueries1)->toBeGreaterThan(0)
+        ->and($aliceModelDefaultQueries2)->toBe(0)
+        ->and($aliceModelDefault1->postWithAmbientDefault->title)->toBe('alice-model-default')
+        ->and($aliceModelDefault2->postWithAmbientDefault->title)->toBe('alice-model-default')
+        ->and($bobModelDefaultQueries)->toBeGreaterThan(0)
+        ->and($bobModelDefault->postWithAmbientDefault->title)->toBe('bob-model-default');
 });
