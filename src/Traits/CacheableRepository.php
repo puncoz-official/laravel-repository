@@ -318,7 +318,7 @@ trait CacheableRepository
         try {
             return '-meta:' . sha1(serialize($payload));
         } catch (Throwable) {
-            return '-meta:__UNKEYABLE__';
+            throw new UnkeyableValueException('Unable to serialize cache key arguments.');
         }
     }
 

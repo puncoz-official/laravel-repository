@@ -2,18 +2,22 @@
 
 namespace JoBins\LaravelRepository\Cache;
 
+use BackedEnum;
 use Closure;
+use DateTimeInterface;
 use Illuminate\Contracts\Database\Eloquent\Builder as BuilderContract;
+use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder as QueryBuilder;
-use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Str;
 use JoBins\LaravelRepository\Exceptions\UnkeyableValueException;
 use ReflectionFunction;
+use SplObjectStorage;
 use Throwable;
+use UnitEnum;
 
 class CacheKey
 {
@@ -27,6 +31,10 @@ class CacheKey
     protected array $eagerLoads = [];
 
     protected string $prefix;
+
+    protected ?string $unkeyableMarker = null;
+
+    protected bool $hasUnkeyableValue = false;
 
     public function __construct(
         BuilderContract $builder,
@@ -53,6 +61,8 @@ class CacheKey
         ?string $idColumn = null,
         string $keyDifferentiator = ''
     ): string {
+        $this->hasUnkeyableValue = false;
+
         $key = $this->getCachePrefix();
         $key .= $this->getTableSlug();
         $key .= $this->getModelSlug();
@@ -69,6 +79,7 @@ class CacheKey
         $key .= $this->getLimitClause();
         $key .= $this->getUnionClauses();
         $key .= $this->getBindingsSlug();
+        $key .= $this->getDeferredCallbacksSlug();
         $key .= $this->getUnkeyedQueryPropertiesSlug();
         $key .= $keyDifferentiator;
 
@@ -313,6 +324,24 @@ class CacheKey
         return '-bindings:' . $this->encodeSegment($bindings);
     }
 
+    protected function getDeferredCallbacksSlug(): string
+    {
+        if (empty($this->query->beforeQueryCallbacks)) {
+            return '';
+        }
+
+        try {
+            $cloned = clone $this->query;
+
+            return '-beforeQuery:' . $this->encodeSegment([
+                'sql' => $cloned->toSql(),
+                'bindings' => $cloned->getBindings(),
+            ]);
+        } catch (Throwable) {
+            return $this->markUnkeyable();
+        }
+    }
+
     protected function getUnkeyedQueryPropertiesSlug(): string
     {
         $extra = [
@@ -321,54 +350,56 @@ class CacheKey
             'unionOffset' => $this->query->unionOffset,
             'unionOrders' => $this->query->unionOrders,
             'lock' => $this->query->lock,
+            'aggregate' => $this->query->aggregate,
         ];
 
         return '-sql:' . $this->encodeSegment($extra);
     }
 
+    protected function markUnkeyable(): string
+    {
+        $this->hasUnkeyableValue = true;
+
+        return $this->unkeyableMarker ??= '__unkeyable_' . bin2hex(random_bytes(12)) . '__';
+    }
+
     protected function hasUnkeyableSegment(string $key): bool
     {
-        return str_contains($key, '__UNKEYABLE__');
+        return $this->hasUnkeyableValue
+            || ($this->unkeyableMarker !== null && str_contains($key, $this->unkeyableMarker));
     }
 
     protected function encodeSegment(mixed $value): string
     {
         $normalized = $this->normalizeValue($value);
 
-        if ($this->containsUnkeyable($normalized)) {
-            return '__UNKEYABLE__';
+        if ($this->hasUnkeyableValue) {
+            return $this->markUnkeyable();
         }
 
         try {
             return sha1(serialize($normalized));
         } catch (Throwable) {
-            return '__UNKEYABLE__';
+            return $this->markUnkeyable();
         }
-    }
-
-    protected function containsUnkeyable(mixed $value): bool
-    {
-        if ($value === '__UNKEYABLE__') {
-            return true;
-        }
-
-        if (! is_array($value)) {
-            return false;
-        }
-
-        foreach ($value as $item) {
-            if ($this->containsUnkeyable($item)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     protected function normalizeValue(mixed $value): mixed
     {
         if ($value instanceof Expression) {
             return 'expr:' . $value->getValue($this->query->getGrammar());
+        }
+
+        if ($value instanceof DateTimeInterface) {
+            return 'date:' . $value->format('Y-m-d H:i:s.u e');
+        }
+
+        if ($value instanceof BackedEnum) {
+            return 'enum:' . $value::class . ':' . $value->value;
+        }
+
+        if ($value instanceof UnitEnum) {
+            return 'enum:' . $value::class . ':' . $value->name;
         }
 
         if ($value instanceof Closure) {
@@ -393,20 +424,57 @@ class CacheKey
         }
 
         if (is_resource($value)) {
-            return '__UNKEYABLE__';
+            return $this->markUnkeyable();
         }
 
         if (is_object($value)) {
+            if ($this->holdsResource($value, new SplObjectStorage())) {
+                return $this->markUnkeyable();
+            }
+
             try {
                 serialize($value);
 
                 return $value;
             } catch (Throwable) {
-                return '__UNKEYABLE__';
+                return $this->markUnkeyable();
             }
         }
 
         return $value;
+    }
+
+    protected function holdsResource(mixed $value, SplObjectStorage $seen): bool
+    {
+        if (is_resource($value)) {
+            return true;
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $item) {
+                if ($this->holdsResource($item, $seen)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (is_object($value)) {
+            if ($seen->offsetExists($value)) {
+                return false;
+            }
+
+            $seen->offsetSet($value);
+
+            foreach (get_mangled_object_vars($value) as $property) {
+                if ($this->holdsResource($property, $seen)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     protected function describeClosure(Closure $closure): array
