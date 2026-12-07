@@ -7,8 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
+use JoBins\LaravelRepository\Cache\CacheKey;
 use JoBins\LaravelRepository\Cache\RepositoryCache;
-use ReflectionFunction;
+use JoBins\LaravelRepository\Exceptions\UnkeyableValueException;
 use Throwable;
 
 trait CacheableRepository
@@ -24,7 +25,10 @@ trait CacheableRepository
 
     public function flushCache(): bool
     {
-        return $this->repositoryCache()->flushForModel($this->model());
+        $modelClass = $this->model();
+        $table = $this->resolveModelTable($modelClass);
+
+        return $this->repositoryCache()->flushForModel($modelClass, $table);
     }
 
     public function getCacheMinutes(): int
@@ -41,26 +45,22 @@ trait CacheableRepository
     public function getCacheKey(string $method, array $args = []): string
     {
         $cache = $this->repositoryCache();
-        $payload = [
-            'repository' => static::class,
-            'model' => $this->model(),
-            'method' => $method,
-            'args' => $this->normalizeValue($args),
-            'query' => $this->extractQuerySignature(),
-            'page' => $method === 'paginate' ? Paginator::resolveCurrentPage() : null,
-            'transformer' => $this->extractTransformerSignature(),
-        ];
+        $cacheKey = $this->makeCacheKeyBuilder();
 
-        $hash = sha1(serialize($payload));
-        $prefix = $cache->prefix();
+        $columns = $this->extractColumnsFromArgs($method, $args);
+        $differentiator = $this->buildKeyDifferentiator($method, $args);
+        $rawKey = $cacheKey->make($columns, null, $differentiator);
 
         if ($cache->supportsTags()) {
-            return sprintf('%s:%s', $prefix, $hash);
+            return sprintf('%s:%s', $cache->prefix(), sha1($rawKey));
         }
 
-        $version = $cache->currentVersion($this->model());
+        $version = $cache->versionSignature(
+            $cacheKey->getInvolvedModels(),
+            $cacheKey->getInvolvedTables()
+        );
 
-        return sprintf('%s:v%d:%s', $prefix, $version, $hash);
+        return sprintf('%s:v%s:%s', $cache->prefix(), $version, sha1($rawKey));
     }
 
     public function all(array $columns = ['*']): Collection|array
@@ -245,16 +245,20 @@ trait CacheableRepository
         $this->applyFilters();
         $this->applyScope();
 
-        $key = $this->getCacheKey($method, $args);
-        $minutes = $this->getCacheMinutes();
-
         try {
+            $cacheKeyBuilder = $this->makeCacheKeyBuilder();
+            $key = $this->getCacheKey($method, $args);
+            $minutes = $this->getCacheMinutes();
+
             return $this->repositoryCache()->remember(
-                $this->model(),
+                $cacheKeyBuilder->getInvolvedModels(),
+                $cacheKeyBuilder->getInvolvedTables(),
                 $key,
                 $minutes,
                 fn () => $this->present($query())
             );
+        } catch (UnkeyableValueException) {
+            return $this->present($query());
         } finally {
             $this->resetModel();
             $this->resetScope();
@@ -283,74 +287,69 @@ trait CacheableRepository
         return true;
     }
 
+    protected function makeCacheKeyBuilder(): CacheKey
+    {
+        return new CacheKey(
+            $this->model,
+            $this->model(),
+            static::class,
+            $this->repositoryCache()->prefix()
+        );
+    }
+
     protected function repositoryCache(): RepositoryCache
     {
         return new RepositoryCache();
     }
 
-    protected function extractQuerySignature(): array
+    protected function buildKeyDifferentiator(string $method, array $args): string
     {
-        $eagerLoads = [];
-
-        foreach ($this->model->getEagerLoads() as $relation => $constraint) {
-            $eagerLoads[$relation] = $this->describeClosure($constraint);
-        }
-
-        return [
-            'sql' => $this->model->toSql(),
-            'bindings' => $this->normalizeValue($this->model->getBindings()),
-            'eagerLoads' => $eagerLoads,
+        $payload = [
+            'method' => $method,
+            'args' => $args,
+            'page' => $method === 'paginate' ? Paginator::resolveCurrentPage() : null,
+            'transformer' => [
+                'skip' => $this->skipTransformer,
+                'transformer' => $this->transformer !== null ? $this->transformer::class : null,
+                'includes' => $this->includes,
+            ],
         ];
+
+        try {
+            return '-meta:' . sha1(serialize($payload));
+        } catch (Throwable) {
+            return '-meta:__UNKEYABLE__';
+        }
     }
 
-    protected function extractTransformerSignature(): array
+    protected function extractColumnsFromArgs(string $method, array $args): array
     {
-        return [
-            'skip' => $this->skipTransformer,
-            'transformer' => $this->transformer !== null ? $this->transformer::class : null,
-            'includes' => $this->includes,
-        ];
+        $last = $args !== [] ? $args[array_key_last($args)] : null;
+
+        if (is_array($last) && in_array($method, [
+            'all',
+            'paginate',
+            'find',
+            'findByField',
+            'getByField',
+            'getWhere',
+            'getWhereIn',
+            'getWhereNotIn',
+            'getWhereBetween',
+        ], true)) {
+            return $last;
+        }
+
+        return ['*'];
     }
 
-    protected function describeClosure(Closure $closure): array
+    protected function resolveModelTable(string $modelClass): ?string
     {
-        $reflection = new ReflectionFunction($closure);
-
-        return [
-            'file' => $reflection->getFileName(),
-            'start' => $reflection->getStartLine(),
-            'end' => $reflection->getEndLine(),
-            'uses' => $this->normalizeValue($reflection->getStaticVariables()),
-        ];
-    }
-
-    protected function normalizeValue(mixed $value): mixed
-    {
-        if ($value instanceof Closure) {
-            return $this->describeClosure($value);
+        if (! is_subclass_of($modelClass, Model::class)) {
+            return null;
         }
 
-        if (is_array($value)) {
-            $normalized = [];
-
-            foreach ($value as $key => $item) {
-                $normalized[$key] = $this->normalizeValue($item);
-            }
-
-            return $normalized;
-        }
-
-        if (is_object($value)) {
-            try {
-                serialize($value);
-
-                return $value;
-            } catch (Throwable) {
-                return $value::class . '#' . spl_object_id($value);
-            }
-        }
-
-        return $value;
+        return (new $modelClass())->getTable();
     }
 
     protected function readCacheProperty(string $property): mixed

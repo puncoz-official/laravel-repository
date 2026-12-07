@@ -483,3 +483,64 @@ it('invalidates cache on model forceDelete and does not cache exceptions', funct
     [, $afterExceptionQueries] = countQueries(fn () => $this->repository->all());
     expect($afterExceptionQueries)->toBe(0);
 });
+
+it('auto-invalidates eager-loaded and joined queries when a related model changes on taggable stores', function () {
+    $comment = Comment::create(['post_id' => $this->first->id, 'body' => 'initial']);
+
+    $this->repository->all();
+    $this->repository->with('comments')->find($this->first->id);
+    $this->repository->scopeQuery(
+        fn (Builder $q) => $q->join('comments', 'comments.post_id', '=', 'posts.id')->select('posts.*')
+    )->all();
+
+    [, $plainHit] = countQueries(fn () => $this->repository->all());
+    [, $eagerHit] = countQueries(fn () => $this->repository->with('comments')->find($this->first->id));
+    [, $joinHit] = countQueries(
+        fn () => $this->repository->scopeQuery(
+            fn (Builder $q) => $q->join('comments', 'comments.post_id', '=', 'posts.id')->select('posts.*')
+        )->all()
+    );
+    expect($plainHit)->toBe(0)
+        ->and($eagerHit)->toBe(0)
+        ->and($joinHit)->toBe(0);
+
+    $comment->update(['body' => 'updated-comment']);
+
+    [, $plainAfterCommentUpdate] = countQueries(fn () => $this->repository->all());
+    [$freshWithComments, $eagerAfterCommentUpdate] = countQueries(
+        fn () => $this->repository->with('comments')->find($this->first->id)
+    );
+    [, $joinAfterCommentUpdate] = countQueries(
+        fn () => $this->repository->scopeQuery(
+            fn (Builder $q) => $q->join('comments', 'comments.post_id', '=', 'posts.id')->select('posts.*')
+        )->all()
+    );
+
+    expect($plainAfterCommentUpdate)->toBe(0)
+        ->and($eagerAfterCommentUpdate)->toBeGreaterThan(0)
+        ->and($freshWithComments->comments->pluck('body')->all())->toBe(['updated-comment'])
+        ->and($joinAfterCommentUpdate)->toBeGreaterThan(0);
+});
+
+it('auto-invalidates eager-loaded and joined queries when a related model changes on non-taggable file stores', function () {
+    configureFileCacheStore($this);
+
+    Comment::create(['post_id' => $this->first->id, 'body' => 'first-comment']);
+
+    $this->repository->all();
+    $this->repository->with('comments')->find($this->first->id);
+
+    [, $eagerHit] = countQueries(fn () => $this->repository->with('comments')->find($this->first->id));
+    expect($eagerHit)->toBe(0);
+
+    Comment::create(['post_id' => $this->first->id, 'body' => 'second-comment']);
+
+    [, $plainStillCached] = countQueries(fn () => $this->repository->all());
+    [$freshWithComments, $eagerInvalidated] = countQueries(
+        fn () => $this->repository->with('comments')->find($this->first->id)
+    );
+
+    expect($plainStillCached)->toBe(0)
+        ->and($eagerInvalidated)->toBeGreaterThan(0)
+        ->and($freshWithComments->comments->pluck('body')->all())->toBe(['first-comment', 'second-comment']);
+});

@@ -1,0 +1,430 @@
+<?php
+
+namespace JoBins\LaravelRepository\Cache;
+
+use Closure;
+use Illuminate\Contracts\Database\Eloquent\Builder as BuilderContract;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\Expression;
+use Illuminate\Database\Query\JoinClause;
+use Illuminate\Support\Str;
+use JoBins\LaravelRepository\Exceptions\UnkeyableValueException;
+use ReflectionFunction;
+use Throwable;
+
+class CacheKey
+{
+    protected QueryBuilder $query;
+
+    protected ?Model $model = null;
+
+    /**
+     * @var array<string, Closure>
+     */
+    protected array $eagerLoads = [];
+
+    protected string $prefix;
+
+    public function __construct(
+        BuilderContract $builder,
+        protected string $modelClass,
+        protected string $repositoryClass,
+        ?string $prefix = null,
+    ) {
+        $this->prefix = $prefix ?? (string) config('repository.cache.prefix', 'laravel-repository');
+
+        if ($builder instanceof Relation) {
+            $eloquentBuilder = (clone $builder->getQuery())->applyScopes();
+        } else {
+            /** @var EloquentBuilder $builder */
+            $eloquentBuilder = (clone $builder)->applyScopes();
+        }
+
+        $this->query = $eloquentBuilder->getQuery();
+        $this->model = $eloquentBuilder->getModel();
+        $this->eagerLoads = $eloquentBuilder->getEagerLoads();
+    }
+
+    public function make(
+        array $columns = ['*'],
+        ?string $idColumn = null,
+        string $keyDifferentiator = ''
+    ): string {
+        $key = $this->getCachePrefix();
+        $key .= $this->getTableSlug();
+        $key .= $this->getModelSlug();
+        $key .= $this->getIdColumn($idColumn ?? '');
+        $key .= $this->getQueryColumns($columns);
+        $key .= $this->getDistinctClause();
+        $key .= $this->getJoinClauses();
+        $key .= $this->getWhereClauses();
+        $key .= $this->getGroupByClauses();
+        $key .= $this->getHavingClauses();
+        $key .= $this->getWithModels();
+        $key .= $this->getOrderByClauses();
+        $key .= $this->getOffsetClause();
+        $key .= $this->getLimitClause();
+        $key .= $this->getUnionClauses();
+        $key .= $this->getBindingsSlug();
+        $key .= $this->getUnkeyedQueryPropertiesSlug();
+        $key .= $keyDifferentiator;
+
+        if ($this->hasUnkeyableSegment($key)) {
+            throw new UnkeyableValueException('Unable to build deterministic cache key for query.');
+        }
+
+        return $key;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function getInvolvedModels(): array
+    {
+        $models = [$this->modelClass];
+
+        if ($this->model === null) {
+            return $models;
+        }
+
+        foreach (array_keys($this->eagerLoads) as $relationPath) {
+            $current = $this->model;
+
+            foreach (explode('.', $relationPath) as $segment) {
+                if (! method_exists($current, $segment)) {
+                    break;
+                }
+
+                try {
+                    $relation = $current->{$segment}();
+                } catch (Throwable) {
+                    break;
+                }
+
+                if (! $relation instanceof Relation) {
+                    break;
+                }
+
+                $related = $relation->getRelated();
+                $models[] = $related::class;
+                $current = $related;
+            }
+        }
+
+        return array_values(array_unique($models));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function getInvolvedTables(): array
+    {
+        $tables = [];
+
+        if ($this->model !== null) {
+            $tables[] = $this->model->getTable();
+        }
+
+        if (is_string($this->query->from) && $this->query->from !== '') {
+            $tables[] = $this->stripTableAlias($this->query->from);
+        }
+
+        foreach ($this->query->joins ?? [] as $join) {
+            if ($join instanceof JoinClause && is_string($join->table)) {
+                $tables[] = $this->stripTableAlias($join->table);
+            }
+        }
+
+        foreach ($this->getInvolvedModels() as $modelClass) {
+            if ($modelClass === $this->modelClass && $this->model !== null) {
+                continue;
+            }
+
+            if (is_subclass_of($modelClass, Model::class)) {
+                $tables[] = (new $modelClass())->getTable();
+            }
+        }
+
+        return array_values(array_unique(array_filter($tables)));
+    }
+
+    protected function getCachePrefix(): string
+    {
+        return sprintf('%s:', $this->prefix);
+    }
+
+    protected function getTableSlug(): string
+    {
+        $connection = $this->model?->getConnectionName() ?? 'default';
+        $table = $this->model?->getTable() ?? (is_string($this->query->from) ? $this->query->from : 'unknown');
+
+        return sprintf('%s:%s:', $connection, Str::slug($table));
+    }
+
+    protected function getModelSlug(): string
+    {
+        return sprintf('%s:%s', Str::slug($this->repositoryClass), Str::slug($this->modelClass));
+    }
+
+    protected function getIdColumn(string $idColumn): string
+    {
+        return $idColumn !== '' ? ":{$idColumn}" : '';
+    }
+
+    protected function getQueryColumns(array $columns): string
+    {
+        $resolved = $this->query->columns ?: $columns;
+
+        if ($resolved === ['*'] || $resolved === []) {
+            return '';
+        }
+
+        return '-columns:' . $this->encodeSegment($resolved);
+    }
+
+    protected function getDistinctClause(): string
+    {
+        if (! $this->query->distinct) {
+            return '';
+        }
+
+        return '-distinct:' . $this->encodeSegment($this->query->distinct);
+    }
+
+    protected function getJoinClauses(): string
+    {
+        if (empty($this->query->joins)) {
+            return '';
+        }
+
+        $joins = [];
+
+        foreach ($this->query->joins as $join) {
+            $joins[] = [
+                'type' => $join->type,
+                'table' => $this->normalizeValue($join->table),
+                'wheres' => $this->normalizeValue($join->wheres),
+            ];
+        }
+
+        return '-joins:' . $this->encodeSegment($joins);
+    }
+
+    protected function getWhereClauses(): string
+    {
+        if (empty($this->query->wheres)) {
+            return '';
+        }
+
+        return '-wheres:' . $this->encodeSegment($this->query->wheres);
+    }
+
+    protected function getGroupByClauses(): string
+    {
+        if (empty($this->query->groups)) {
+            return '';
+        }
+
+        return '-groups:' . $this->encodeSegment($this->query->groups);
+    }
+
+    protected function getHavingClauses(): string
+    {
+        if (empty($this->query->havings)) {
+            return '';
+        }
+
+        return '-havings:' . $this->encodeSegment($this->query->havings);
+    }
+
+    protected function getWithModels(): string
+    {
+        if ($this->eagerLoads === []) {
+            return '';
+        }
+
+        $with = [];
+
+        foreach ($this->eagerLoads as $relation => $constraint) {
+            $with[$relation] = $this->describeClosure($constraint);
+        }
+
+        return '-with:' . $this->encodeSegment($with);
+    }
+
+    protected function getOrderByClauses(): string
+    {
+        if (empty($this->query->orders)) {
+            return '';
+        }
+
+        return '-orders:' . $this->encodeSegment($this->query->orders);
+    }
+
+    protected function getOffsetClause(): string
+    {
+        if ($this->query->offset === null) {
+            return '';
+        }
+
+        return '-offset:' . $this->query->offset;
+    }
+
+    protected function getLimitClause(): string
+    {
+        if ($this->query->limit === null) {
+            return '';
+        }
+
+        return '-limit:' . $this->query->limit;
+    }
+
+    protected function getUnionClauses(): string
+    {
+        if (empty($this->query->unions)) {
+            return '';
+        }
+
+        $unions = [];
+
+        foreach ($this->query->unions as $union) {
+            $query = $union['query'] ?? null;
+            $unions[] = [
+                'all' => $union['all'] ?? false,
+                'sql' => $query instanceof QueryBuilder || $query instanceof EloquentBuilder ? $query->toSql() : '',
+                'bindings' => $query instanceof QueryBuilder || $query instanceof EloquentBuilder ? $query->getBindings() : [],
+            ];
+        }
+
+        return '-unions:' . $this->encodeSegment($unions);
+    }
+
+    protected function getBindingsSlug(): string
+    {
+        $bindings = $this->query->getBindings();
+
+        if ($bindings === []) {
+            return '';
+        }
+
+        return '-bindings:' . $this->encodeSegment($bindings);
+    }
+
+    protected function getUnkeyedQueryPropertiesSlug(): string
+    {
+        $extra = [
+            'sql' => $this->query->toSql(),
+            'unionLimit' => $this->query->unionLimit,
+            'unionOffset' => $this->query->unionOffset,
+            'unionOrders' => $this->query->unionOrders,
+            'lock' => $this->query->lock,
+        ];
+
+        return '-sql:' . $this->encodeSegment($extra);
+    }
+
+    protected function hasUnkeyableSegment(string $key): bool
+    {
+        return str_contains($key, '__UNKEYABLE__');
+    }
+
+    protected function encodeSegment(mixed $value): string
+    {
+        $normalized = $this->normalizeValue($value);
+
+        if ($this->containsUnkeyable($normalized)) {
+            return '__UNKEYABLE__';
+        }
+
+        try {
+            return sha1(serialize($normalized));
+        } catch (Throwable) {
+            return '__UNKEYABLE__';
+        }
+    }
+
+    protected function containsUnkeyable(mixed $value): bool
+    {
+        if ($value === '__UNKEYABLE__') {
+            return true;
+        }
+
+        if (! is_array($value)) {
+            return false;
+        }
+
+        foreach ($value as $item) {
+            if ($this->containsUnkeyable($item)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function normalizeValue(mixed $value): mixed
+    {
+        if ($value instanceof Expression) {
+            return 'expr:' . $value->getValue($this->query->getGrammar());
+        }
+
+        if ($value instanceof Closure) {
+            return $this->describeClosure($value);
+        }
+
+        if ($value instanceof QueryBuilder || $value instanceof EloquentBuilder) {
+            return [
+                'sql' => $value->toSql(),
+                'bindings' => $this->normalizeValue($value->getBindings()),
+            ];
+        }
+
+        if (is_array($value)) {
+            $normalized = [];
+
+            foreach ($value as $k => $v) {
+                $normalized[$k] = $this->normalizeValue($v);
+            }
+
+            return $normalized;
+        }
+
+        if (is_resource($value)) {
+            return '__UNKEYABLE__';
+        }
+
+        if (is_object($value)) {
+            try {
+                serialize($value);
+
+                return $value;
+            } catch (Throwable) {
+                return '__UNKEYABLE__';
+            }
+        }
+
+        return $value;
+    }
+
+    protected function describeClosure(Closure $closure): array
+    {
+        $reflection = new ReflectionFunction($closure);
+
+        return [
+            'file' => $reflection->getFileName(),
+            'start' => $reflection->getStartLine(),
+            'end' => $reflection->getEndLine(),
+            'uses' => $this->normalizeValue($reflection->getStaticVariables()),
+        ];
+    }
+
+    protected function stripTableAlias(string $table): string
+    {
+        $parts = preg_split('/\s+as\s+/i', trim($table));
+
+        return trim($parts[0] ?? $table);
+    }
+}
