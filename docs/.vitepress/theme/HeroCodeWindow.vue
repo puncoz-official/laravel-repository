@@ -188,10 +188,10 @@ function onTabKeydown(event: KeyboardEvent): void {
         :aria-controls="`hero-panel-${tab.id}`"
         :tabindex="index === activeIndex ? 0 : -1"
         :class="[
-          'relative cursor-pointer whitespace-nowrap border-0 bg-transparent px-3 py-3 font-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400',
+          'relative cursor-pointer whitespace-nowrap border-0 bg-transparent px-3! py-3! font-mono text-xs! leading-none! transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400',
           index === activeIndex
-            ? 'font-medium text-white after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-t after:bg-violet-400'
-            : 'text-zinc-400 hover:text-zinc-200',
+            ? 'font-medium! text-white! after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-t after:bg-violet-400'
+            : 'text-zinc-400! hover:text-zinc-200!',
         ]"
         @click="selectTab(index)"
         @keydown="onTabKeydown"
