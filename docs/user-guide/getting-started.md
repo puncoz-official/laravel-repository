@@ -7,7 +7,7 @@ composer require puncoz/laravel-repository
 ```
 
 Laravel discovers `JoBins\LaravelRepository\LaravelRepositoryServiceProvider` on its own. It
-needs PHP 8.0 or newer and Laravel 9 to 13.
+needs PHP 8.2 or newer and Laravel 12.74+ or 13.44.1+ (Laravel 13 itself needs PHP 8.3).
 
 Publishing the config is optional — do it when you want to change a default
 ([Configuration](configuration.md)):
@@ -72,8 +72,8 @@ return [
 ```
 
 If you would rather bind in your own service provider, leave that config out and call
-`$this->app->bind(PostRepository::class, PostEloquentRepository::class)` there. In Laravel 11
-and newer, a provider of your own is listed in `bootstrap/providers.php`.
+`$this->app->bind(PostRepository::class, PostEloquentRepository::class)` there. A provider
+of your own is listed in `bootstrap/providers.php`.
 
 The binding is not a singleton: each resolution gets its own repository, with its own filters
 and transformer.

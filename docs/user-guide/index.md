@@ -26,9 +26,13 @@ scopes, transformers and, if you opt in, a query cache.
 
 | | Supported |
 |---|---|
-| PHP | 8.0 and up |
-| Laravel | 9, 10, 11, 12, 13 |
+| PHP | 8.2 and up; Laravel 13 needs 8.3 |
+| Laravel | 12 (12.74 and up), 13 (13.44.1 and up) |
 | Fractal | `league/fractal` `^0.20.1`, installed with the package |
+
+These are the requirements of the 2.x line. The 1.x releases support PHP 8.0 and Laravel 9 to
+13, and are the ones to use on Laravel 9, 10 or 11 — lines that have an unfixed security
+advisory, [PKSA-mdq4-51ck-6kdq](https://packagist.org/security-advisories/PKSA-mdq4-51ck-6kdq).
 
 ## How the pieces fit
 

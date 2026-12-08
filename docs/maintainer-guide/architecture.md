@@ -156,13 +156,15 @@ repository command derives it from the relative path with its first letter capit
 
 ## Key decisions in force
 
+- [ADR-0007](adr/ADR-0007-support-laravel-12-and-13-on-php-8-2.md) — the supported PHP and
+  Laravel versions.
 - [ADR-0005](adr/ADR-0005-public-api-and-semantic-versioning.md) — what the public API is,
   that `protected` members of `LaravelRepository` are part of it, and that the state a call
   leaves behind is contract.
 
 ## Constraints
 
-- `src/` parses on PHP 8.0 and runs on Laravel 9 to 13.
+- `src/` runs on PHP 8.2 and on Laravel 12 and 13.
 - No mutable static state: the package runs under Octane, and PHPStan's
   `checkOctaneCompatibility` is on.
 - The traits are composed into one class, so their property and method names share a

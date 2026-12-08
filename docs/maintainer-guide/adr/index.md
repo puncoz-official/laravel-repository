@@ -14,8 +14,9 @@ Architecture Decision Records for `puncoz/laravel-repository`. The workflow is
 | [ADR-0004](ADR-0004-tests-are-part-of-every-change.md) | Tests are part of every change | Approved | 2026-12-08 | Puncoz Nepal, 2026-12-08 |
 | [ADR-0005](ADR-0005-public-api-and-semantic-versioning.md) | The public API and semantic versioning | Approved | 2026-12-08 | Puncoz Nepal, 2026-12-08 |
 | [ADR-0006](ADR-0006-security-as-a-standing-practice.md) | Security as a standing practice | Approved | 2026-12-08 | Puncoz Nepal, 2026-12-08 |
+| [ADR-0007](ADR-0007-support-laravel-12-and-13-on-php-8-2.md) | Support Laravel 12 and 13 on PHP 8.2 and up | Approved | 2026-12-08 | Puncoz Nepal, 2026-12-08 |
 
-The next free number is **0007**.
+The next free number is **0008**.
 
 ## Writing one
 

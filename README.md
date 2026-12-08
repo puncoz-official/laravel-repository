@@ -45,7 +45,18 @@ $posts->setTransformer(PostTransformer::class)->find(1);   // ['id' => 1, 'title
 - **Caching** — opt in per repository. Reads are cached under collision-free keys and flushed
   on every write, including writes made outside the repository and writes to related models.
 - **Generators** — `make:repository`, `make:transformer`, `make:filter`.
-- **Wide support** — PHP 8.0 and up, Laravel 9 to 13, each pair tested in CI.
+- **Tested on every supported pair** — PHP 8.2 to 8.5 with Laravel 12 and 13, in CI.
+
+## Requirements
+
+| Package | PHP | Laravel |
+|---|---|---|
+| 2.x (unreleased) | `^8.2` (Laravel 13 needs 8.3) | 12.74 and up, 13.44.1 and up |
+| 1.x | `^8.0` | 9 to 13 |
+
+Laravel 9, 10 and 11 are not supported by 2.x: every release of those lines is affected by
+security advisory [PKSA-mdq4-51ck-6kdq](https://packagist.org/security-advisories/PKSA-mdq4-51ck-6kdq),
+and the minimums above are the first Laravel releases with no published advisory against them.
 
 ## Installation
 

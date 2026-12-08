@@ -6,7 +6,7 @@ This file governs how work is done in this repository, by humans and by AI agent
 Read this file **before** touching anything. If a change alters how work is done here,
 updating this file is part of that change.
 
-> **Status.** The working agreement is set out in ADR-0001 to ADR-0006, all **Approved** by the
+> **Status.** The working agreement is set out in ADR-0001 to ADR-0007, all **Approved** by the
 > owner on 2026-12-08. Where two of them disagree, the newer one holds.
 
 ## 1. What this project is
@@ -18,7 +18,8 @@ filter criteria, one-shot query scopes, soft-delete scopes, output transformatio
 [Fractal](https://fractal.thephpleague.com) and opt-in query caching with automatic
 invalidation. Three Artisan commands generate repositories, transformers and filters.
 
-It supports PHP `^8.0` and Laravel 9 to 13 (`composer.json`), and CI tests every supported
+It supports PHP `^8.2` and Laravel 12.74+ and 13.44.1+ (`composer.json`,
+[ADR-0007](docs/maintainer-guide/adr/ADR-0007-support-laravel-12-and-13-on-php-8-2.md)), and CI tests every supported
 pair (`.github/workflows/run-tests.yml`).
 
 - The overview, installation and examples for consumers are in [`README.md`](README.md).
@@ -114,7 +115,7 @@ depend on.
 
 If it is unclear which it is, check first; what survives checking is a real question.
 
-Laravel behaves differently across the five supported major versions. "It works on the version
+Laravel behaves differently across its supported major versions. "It works on the version
 installed here" is not verification for the others: check the framework source for each, or
 say which versions were not checked.
 
@@ -142,8 +143,8 @@ depend on the answer, then ask.
 
 | Concern | What is used | Where it is set |
 |---|---|---|
-| Language | PHP `^8.0` | `composer.json` |
-| Framework | `illuminate/database` and `illuminate/support` 9 to 13 | `composer.json` |
+| Language | PHP `^8.2` | `composer.json` |
+| Framework | `illuminate/database` and `illuminate/support` `^12.74\|^13.44.1` | `composer.json` |
 | Transformation | `league/fractal` `^0.20.1` | `composer.json` |
 | Tests | Pest on Orchestra Testbench, in-memory SQLite | `phpunit.xml.dist`, `tests/TestCase.php` |
 | Static analysis | PHPStan with Larastan, level 5, Octane check on | `phpstan.neon.dist` |
@@ -156,8 +157,9 @@ The detail, including what each workflow does, is in
 
 - **Read the installed code, not recall.** Check `vendor/laravel/framework/` and
   `vendor/league/fractal/` before asserting how they behave.
-- **`src/` must parse on PHP 8.0.** No enums, readonly properties, first-class callable syntax,
-  `never`, or anything newer. The local PHP is usually newer than the lowest one CI tests.
+- **`src/` must run on PHP 8.2.** No typed class constants, `json_validate()`, property hooks,
+  or anything else from 8.3 and later. The local PHP is usually newer than the lowest one CI
+  tests.
 
 ### Commands
 
@@ -354,7 +356,7 @@ What each class does, and how a call flows through them, is in
 - [ ] Any undetermined naming, default or behaviour decision? Ask with options and a
       recommendation (§4).
 - [ ] ADR approved by the owner? Only then write code.
-- [ ] Package invariants respected (§6)? Does it parse on PHP 8.0 and hold on Laravel 9 to 13?
+- [ ] Package invariants respected (§6)? Does it run on PHP 8.2 and hold on Laravel 12 and 13?
 - [ ] Complete the whole approved scope in one pass.
 - [ ] Comments only where they explain *why* (§7).
 - [ ] Security: run the per-change rows that apply (§9). Any doubt → ask, never assume.

@@ -37,7 +37,8 @@ Everything an application can reach
 | Add a method to `RepositoryInterface`, `CacheableInterface`, `FilterCriteria` or `SoftDeletedQuerable` — every implementation outside the package breaks | **major** |
 | Change the shape of transformed output, or which state a call keeps or resets | **major** |
 | Drop a PHP or Laravel version | **major** |
-| Raise the minimum of a runtime dependency | **major** if it removes a supported Laravel or PHP version; otherwise minor |
+| Raise the minimum of a runtime dependency | **major** if it removes a supported Laravel major or PHP version; otherwise minor |
+| Raise a Laravel minimum within a supported major, past releases Composer refuses for a security advisory (ADR-0007) | **Ask the owner** — not yet decided |
 | Add a public or protected method to `LaravelRepository` or a trait — it can collide with a method in an application's subclass | **minor**, named in the release notes |
 | Add a config key with a default that keeps current behaviour, a command, a command option | **minor** |
 | Add support for a new PHP or Laravel version | **minor** |

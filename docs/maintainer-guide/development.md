@@ -10,7 +10,7 @@ cd laravel-repository
 composer install
 ```
 
-You need PHP 8.0 or newer with the `pdo_sqlite` extension. Nothing else: the tests use an
+You need PHP 8.2 or newer with the `pdo_sqlite` extension. Nothing else: the tests use an
 in-memory SQLite database and the `array` and `file` cache stores.
 
 `composer.lock` is git-ignored. `composer install` resolves the newest versions your PHP
@@ -102,9 +102,6 @@ formatted.
 
 | Laravel | Testbench | PHP |
 |---|---|---|
-| 9 | 7 | 8.0, 8.1, 8.2 |
-| 10 | 8 | 8.1, 8.2, 8.3 |
-| 11 | 9 | 8.2, 8.3, 8.4 |
 | 12 | 10 | 8.2, 8.3, 8.4, 8.5 |
 | 13 | 11 | 8.3, 8.4, 8.5 |
 
@@ -114,6 +111,16 @@ Each pair runs twice: `prefer-lowest` and `prefer-stable`. PHPStan is skipped on
 Adding a Laravel version means a row in the `include` list for its Testbench version, the
 `exclude` rows for the PHP versions it does not support, and the constraints in
 `composer.json` — and an ADR, since it changes what the package supports.
+
+### Security advisories decide the minimums
+
+Composer 2.9 and newer refuses to install a release that has a published security advisory.
+The Laravel minimums in `composer.json` are therefore the first releases with no advisory
+against them, so that `prefer-lowest` resolves
+([ADR-0007](adr/ADR-0007-support-laravel-12-and-13-on-php-8-2.md)). When a new advisory covers
+the current minimum, the `prefer-lowest` jobs fail at install, not in a test: raise the minimum
+to the first unaffected release. Check with
+`https://packagist.org/api/security-advisories/?packages[]=laravel/framework`.
 
 ### Because CI commits
 

@@ -28,6 +28,11 @@ All notable changes to `laravel-repository` will be documented in this file.
 
 ## Unreleased
 
+### Breaking Changes
+
+* Dropped Laravel 9, 10 and 11 support. Every release of those lines is affected by security advisory PKSA-mdq4-51ck-6kdq, so Composer refuses to install them. Minimums are now Laravel 12.74 / 13.44.1 (the first releases free of published advisories) and PHP ^8.2. This requires a new major release.
+* Dropped PHP 8.0 and 8.1.
+
 ### Added
 
 * Opt-in repository-level query caching via `CacheableInterface` and `CacheableRepository` trait, with per-repository `$cacheMinutes`, `$cacheOnly`, and `$cacheExcept` options, global `repository.cache` configuration, `skipCache()` / `flushCache()` escape hatches, automatic invalidation on repository writes and Eloquent model events, and version-key fallback for non-taggable cache stores.
@@ -36,6 +41,8 @@ All notable changes to `laravel-repository` will be documented in this file.
 
 * PHPStan (Larastan) now runs at level 5 instead of level 9. The level 9 config had never passed, so it gave no signal; level 5 passes with no baseline and can be raised later. `checkOctaneCompatibility` stays enabled.
 * The empty `phpstan-baseline.neon` has been removed.
+* Dev dependencies now target Orchestra Testbench ^10 / ^11, Pest ^3 / ^4, Larastan ^3, phpstan-phpunit ^2 and phpstan-deprecation-rules ^2.
+* The test matrix covers PHP 8.2 - 8.5 against Laravel 12 and 13; GitHub Actions bumped to their latest majors.
 * The test matrix no longer runs on `windows-latest`; it runs on `ubuntu-latest` only. PHPStan also runs on every push to any branch with PHP 8.4 and the latest supported Laravel.
 
 ## v1.1.1 - 2026-05-04

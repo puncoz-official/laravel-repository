@@ -27,10 +27,10 @@ For people who change `puncoz/laravel-repository`. The rules for working here ar
 |---|---|
 | Package | `puncoz/laravel-repository` on Packagist; namespace `JoBins\LaravelRepository` |
 | Repository | `github.com/puncoz-official/laravel-repository`, default branch `main` |
-| Supported | PHP `^8.0`; Laravel 9 to 13; `league/fractal` `^0.20.1` |
+| Supported | PHP `^8.2`; Laravel `^12.74` and `^13.44.1`; `league/fractal` `^0.20.1` ([ADR-0007](adr/ADR-0007-support-laravel-12-and-13-on-php-8-2.md)) |
 | Tests | Pest on Orchestra Testbench: `tests/Unit` and `tests/Feature` |
 | Static analysis | PHPStan with Larastan at level 5, over `src/` and `config/` |
-| Versions | Git tags `vMAJOR.MINOR.PATCH`; the list is in [`CHANGELOG.md`](../../CHANGELOG.md) |
+| Versions | Git tags `vMAJOR.MINOR.PATCH`; the list is in [`CHANGELOG.md`](../../CHANGELOG.md). The last tag is on the 1.x line; `main` holds the unreleased 2.0. |
 
 ## Known gaps
 
