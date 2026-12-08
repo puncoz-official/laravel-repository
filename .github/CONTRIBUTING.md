@@ -36,11 +36,27 @@ Before submitting a pull request:
 - Check the codebase to ensure that your feature doesn't already exist.
 - Check the pull requests to ensure that another person hasn't already submitted the feature or fix.
 
+## How work is done here
+
+The working agreement for this repository — for people and AI agents alike — is
+[`AGENTS.md`](../AGENTS.md). The parts a contributor meets first:
+
+- **A feature or a change in behaviour starts with a decision record.** Open a discussion or a
+  draft pull request with an ADR written from [`docs/_templates/adr.md`](../docs/_templates/adr.md),
+  and wait for the maintainer's approval before building it
+  ([how](../docs/maintainer-guide/adr/index.md)). A bug fix that restores documented behaviour,
+  a test, or a documentation fix needs none.
+- **Tests and documentation ship with the change.** The pages to update are listed in
+  [`AGENTS.md` §8](../AGENTS.md#8-documentation-duties).
+- **Set up and run the checks** as [Development](../docs/maintainer-guide/development.md)
+  describes: `composer install`, `composer test`, `composer analyse`.
+- **What counts as a breaking change** is in [Release](../docs/maintainer-guide/release.md).
+
 ## Requirements
 
 If the project maintainer has any additional requirements, you will find them listed here.
 
-- **[PSR-2 Coding Standard](https://github.com/php-fig/fig-standards/blob/master/accepted/PSR-2-coding-style-guide.md)** - The easiest way to apply the conventions is to install [PHP Code Sniffer](https://pear.php.net/package/PHP_CodeSniffer).
+- **[PSR-12 Coding Standard](https://www.php-fig.org/psr/psr-12/)** - CI runs PHP CS Fixer with `.php_cs.dist.php` on every push and commits the fixes, so you do not have to.
 
 - **Add tests!** - Your patch won't be accepted if it doesn't have tests.
 
